@@ -1,0 +1,39 @@
+var pulsate = {
+    attachPulsateOnceHandler: function(elem, selector, repeat, color) {
+
+
+        // CASE 1 -> Element is provided.
+        if(elem !== undefined && elem !== null){
+            // Do nothing.
+        }
+        // CASE 2 -> jQuery selector is provided.
+        else if(selector){
+            elem = $(selector);
+        }
+        // CASE 3 -> No element, nor selector. Automatically look for pulsate elements in the DOM.
+        else{
+            elem = $('.pulsate');
+        }
+
+        color = color ? color :  'rgba(19, 128, 204, 0.1)';
+        repeat = repeat ? repeat : 2;
+        elem.css('z-index', 1);
+
+        setTimeout(function () {
+            elem.css('z-index', '');
+        }, 1000);
+
+        elem.pulsate({
+            reach: 20, // how far the pulse goes in px
+            pause: 0, // how long the pause between pulses is in ms
+            glow: false, // if the glow should be shown too
+            repeat: repeat,
+            speed: 800,
+            color: color // Green by default for "pulsate" class. Choose a custom class name and change the colour.
+        });
+    },
+    init: function() {
+        this.attachPulsateOnceHandler();
+    }
+};
+pulsate.init();

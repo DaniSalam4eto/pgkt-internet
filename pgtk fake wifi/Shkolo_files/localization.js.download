@@ -1,0 +1,28 @@
+i18next
+    .init({
+        lng: window.LOCALE,
+        fallbackLng: ['bg'],
+        ns: [],
+        defaultNS: 'main-web-app',
+        nsSeparator: '::',
+        interpolation: {
+            // We need to set prefix/suffix to null in order to use prefixEscaped/suffixEscaped
+            // If we omit null here, values of prefixEscaped/suffixEscaped are ignored
+            prefix: null,
+            suffix: null,
+            prefixEscaped: ':\\b',
+            suffixEscaped: '(?:\\b)'
+        },
+        escapeValue: false,
+        initImmediate: false,
+    }, (err) => {
+        if (err) {
+            return console.log('something went wrong with loading resources', err);
+        }
+    });
+
+for (let resource of window.TRANSLATIONS) {
+    for (let translation of resource.translations) {
+        i18next.addResourceBundle(translation.locale, resource.package, translation.translations, true, true);
+    }
+}

@@ -1,0 +1,3167 @@
+var BG_REGION_ID = 1;
+var ES_REGION_ID = 2;
+var REGIONS_USING_CYRILLIC = [BG_REGION_ID];
+
+var currentInviteUsersRequest = null;
+var currentSelectUsersRequest = null;
+
+var $_isFormBeingSubmitted = false;
+var $_isDirty = false;
+var ACCEPTED_FILE_EXTENSIONS = ".jpg, .jpeg, .png, .bmp, .svg, .tif, .tiff, .pdf, .doc, .docx, .xls, .xlsx, .ppt, .pps," +
+    ".pptx, .ppsx, odt, .ods, .odp, .accdb, .csv, .txt, .text, .rtf, .avi, .mpg, .mpeg, .mov, .mp4, .mkv, .mp3," +
+    ".wav, .wma, .m4a, .sb2, .sb3";
+var utils = {
+    invitationType: null,
+    paymentDateHandler: function() {
+        var paymentEndDate = $("#payment_end_date");
+        var discountEndDate = $("#discount_valid_to_date");
+        paymentEndDate.datepicker({});
+        discountEndDate.datepicker({});
+        discountEndDate.on("changeDate", function(e) {
+            paymentEndDate.datepicker('setStartDate', e.date);
+        });
+        paymentEndDate.on("changeDate", function(e) {
+            discountEndDate.datepicker('setEndDate', e.date);
+        });
+    },
+    paymentAmountHandler: function() {
+        // Only NUMERIC input and  fullstop (46), 49-57 are numbers)
+        // + backspace (8), tab (9), Enter (13), <- 37, up (38), -> (39), down (40).
+        var legalInput = [8, 9, 13, 37, 38, 39, 40, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57];
+        var amountField = $('.paymentAmount');
+
+        amountField.live('keypress', function(evt) {
+            var charCode = (evt.which) ? evt.which : evt.keyCode;
+            return legalInput.indexOf(charCode) >= 0;
+        });
+
+        amountField.live('focusout', function() {
+
+            if ((isNaN($(this).val())) || ($(this).val() === '')) {
+                $(this).val();
+                $('.contributionValue').val($(this).val());
+                $('.contributionTotalAmount').html(amountField.val());
+            } else {
+                if ($(this).hasClass('contributionValue')) {
+                    $(this).val(parseFloat($(this).val()).toFixed(2));
+                    utils.recalculateTotalAmount();
+                } else {
+
+                    if ($(this).hasClass('eventPayment')) {
+                        $(this).val(parseFloat($(this).val()).toFixed(2));
+                    } else {
+                        if ($(this).hasClass('noSubpayment')) {
+                            $(this).val(parseFloat($(this).val()).toFixed(2));
+                        } else {
+                            $(this).val(parseFloat($(this).val()).toFixed(2));
+                            utils.recalculateContributionValue();
+                            utils.recalculateTotalAmount();
+                        }
+                    }
+                }
+            }
+        })
+    },
+    inviteUsersRequest: function(inviteAll, page, invitationType, tabElement, excludeUserIds) {
+        //safari fix
+        if (inviteAll === undefined) {
+            inviteAll = null;
+        }
+        if (page === undefined) {
+            page = null;
+        }
+        if (invitationType === undefined) {
+            invitationType = null;
+        }
+
+        // custom invitation type for tasks
+        if (invitationType === 'task') {
+            invitationType = 'task_'+$('#userSessionKey').val();
+        }
+
+        var teacher = tabElement.find('.teacher').is(":checked") ? 1 : 0,
+            parent = tabElement.find('.parent').is(":checked") ? 1 : 0,
+            pupil = tabElement.find('.pupil').is(":checked") ? 1 : 0,
+            classTeachers = tabElement.find('.class-teachers').is(":checked") ? 1 : 0,
+            schoolStuff = tabElement.find('.school-stuff').is(":checked") ? 1 : 0,
+            classField = tabElement.find('.class'),
+            classValue = (typeof classField.val() === 'undefined') ? 0 : classField.val(),
+            classDivisionField = tabElement.find('.classDivision'),
+            classDivision = (typeof classDivisionField.val() === 'undefined') ? 0 : classDivisionField.val(),
+            userGroupField = tabElement.find('.userGroup'),
+            userGroup = (typeof userGroupField.val() === 'undefined') ? 0 : userGroupField.val(),
+            trainingField = tabElement.find('.training > .selectpicker'),
+            training = (typeof trainingField.val() === 'undefined') ? 0 : trainingField.val(),
+            trainer = tabElement.find('.trainer').is(":checked") ? 1 : 0,
+            trainee = tabElement.find('.trainee').is(":checked") ? 1 : 0,
+            searchText = tabElement.find('.searchField').val(),
+            orderBy = tabElement.find('.orderBy').data('orderbycolumn'),
+            orderType = tabElement.find('.orderType').data('order'),
+            inviteUserId = 0,
+            justClicked = $('.justClicked'),
+            userId = '';
+
+        if (classValue > 0) {
+            classDivisionField.prop('disabled', true);
+        } else {
+            classDivisionField.prop('disabled', false);
+        }
+
+        if (classDivision > 0) {
+            classField.prop('disabled', true);
+        } else {
+            classField.prop('disabled', false);
+        }
+
+        if (justClicked.is(":checked")) {
+            userId = justClicked.data('userid');
+            inviteUserId = userId + "_1";
+        } else {
+            userId = justClicked.data('userid');
+            inviteUserId = userId + "_0";
+        }
+
+        var contributionRows = $('#table_contribution tbody').find('tr'),
+            contributionNum = (contributionRows.length !== null) ? contributionRows.length : 0,
+            paymentAmountVal = $('#payment_amount').val(),
+            totalAmount = (String(parseFloat(paymentAmountVal).toFixed(2)) !== '0.00') ? parseFloat(paymentAmountVal).toFixed(2) : 0;
+        if (totalAmount === "NaN") {
+            totalAmount = 0.00;
+        }
+        var urlString = '';
+        if (inviteAll !== null) {
+            urlString = "/ajax/getUsersInviteTbl?invitationType=" + invitationType + "&orderBy=" + orderBy + "&orderType=" + orderType + "&teacher="
+                + teacher + "&classTeachers=" + classTeachers + "&parent=" + parent + "&pupil=" + pupil + "&classValue=" + classValue + "&classDivision="
+                + classDivision + "&userGroup=" + userGroup + "&schoolStuff=" + schoolStuff + "&inviteUserId=" + inviteUserId + "&contributionNum=" + contributionNum + "&totalAmount="
+                + totalAmount + "&inviteAll=" + inviteAll;
+        } else {
+            urlString = "/ajax/getUsersInviteTbl?invitationType=" + invitationType + "&orderBy=" + orderBy + "&orderType=" + orderType + "&teacher="
+                + teacher + "&classTeachers=" + classTeachers + "&parent=" + parent + "&pupil=" + pupil + "&classValue=" + classValue + "&classDivision="
+                + classDivision + "&userGroup=" + userGroup + "&schoolStuff=" + schoolStuff + "&inviteUserId=" + inviteUserId + "&contributionNum=" + contributionNum + "&totalAmount="
+                + totalAmount;
+        }
+
+        if (invitationType === 'user_group') {
+            urlString = urlString + "&training=" + training + "&trainer=" + trainer + "&trainee="+ trainee;
+        }
+
+        if (invitationType === 'assessment_report') {
+            assessmentReportCourseID = $('#assessment_report_course_id').val();
+            urlString = urlString + "&assessmentReportCourseID=" + assessmentReportCourseID;
+        }
+
+        if (page !== null) {
+            urlString = urlString + page;
+        } else {
+            urlString = urlString + "&page=" + tabElement.find('#currentPageSelector').data('page');
+        }
+
+        if (searchText !== '') {
+            urlString = urlString + "&searchText=" + searchText;
+        }
+
+        if (typeof excludeUserIds !== 'undefined' && excludeUserIds !== '') {
+            urlString = urlString + "&excludeUserIds=" + excludeUserIds;
+        }
+
+        if (!$('div').hasClass('inviteUsersTbl')) {
+            return;
+        }
+
+        // Check if we already send the currentInviteUsersRequest since we dont want to send it multiple times.
+        if (currentInviteUsersRequest == null) {
+            currentInviteUsersRequest = $.ajax({
+                method: "GET",
+                url: urlString,
+                dataType: "html",
+                beforeSend: function() {
+                    utils.loaderShow('table-invite-users');
+                }
+            }).done(function(data) {
+                currentInviteUsersRequest = null;
+                var jsonObj = JSON.parse(data);
+                tabElement.find('.inviteUsersTbl').html(jsonObj.htmlData);
+                if (invitationType === 'competition'){
+                    $('#numInvitations').html(jsonObj.numSendInvites);
+                } else {
+                    $('a[href="#' + tabElement[0].id + '"]').find('#numInvitations').html(jsonObj.numSendInvites);
+                }
+                tabElement.find('.numberInvites').val(jsonObj.numSendInvites);
+                // Update tab counter, if relevant.
+                var tabContentSelector = tabElement.selector;
+                if(!utils.isEmpty(tabContentSelector) && tabContentSelector.indexOf("#") === 0){
+                    var tab = $('a[href="' + tabContentSelector + '"]');
+                    if(!utils.isEmpty(tab)){
+                        var counterBadge = tab.find('span.badge');
+                        var newCount = parseInt(jsonObj.numSendInvites);
+                        if(!utils.isEmpty(counterBadge) && !utils.isEmpty(newCount) && !isNaN(newCount)){
+                            // Update counter value
+                            counterBadge.html(newCount);
+                            // Update counter color
+                            counterBadge.removeClass('badge-warning');
+                            counterBadge.removeClass('badge-success');
+                            counterBadge.addClass(newCount > 0 ? 'badge-success' : 'badge-warning');
+                        }
+                    }
+                }
+
+                utils.loaderHide('table-invite-users');
+            });
+        }
+    },
+    handleUserTableSelection: function (inviteAll, page, invitationType, tabElement, excludeUserIds, cbx) {
+        var userId = cbx.data('userid');
+
+        var isChecked = cbx.prop('checked') ? 1 : 0;
+        var counterLbl;
+
+        if (invitationType === 'competition') {
+            counterLbl = $('#numInvitations');
+        } else if (invitationType === 'events') {
+            counterLbl = $('#numInvitations');
+        } else if (invitationType === 'user_group') {
+            counterLbl = $('#numParticipants');
+        } else if (invitationType === 'task') {
+            counterLbl = $('#numInvitations');
+        } else if (invitationType === 'digital_content') {
+            counterLbl = $('#numInvitations');
+        } else if (invitationType === 'test') {
+            counterLbl = $('#numInvitations');
+        } else if (invitationType === 'payments') {
+            counterLbl = $('#numInvitations');
+        } else if (invitationType === 'staff_evaluation') {
+            counterLbl = $('#numParticipants');
+        }
+
+        // custom invitation type for tasks
+        if (invitationType === 'task') {
+            invitationType = 'task_'+$('#userSessionKey').val();
+        }
+
+        if (typeof counterLbl !== 'undefined' && counterLbl.length) {
+            var newCounter = isChecked ? parseInt(counterLbl.html()) + 1 : Math.max(0, parseInt(counterLbl.html()) - 1);
+            counterLbl.html(newCounter);
+            $('.numberInvites').val(newCounter);
+        }
+        $.ajax({
+            method: "GET",
+            url: "/ajax/updateUsersInviteTbl",
+            data: {
+                'user_id': userId,
+                'is_selected': isChecked,
+                'inviteAll': inviteAll,
+                'invitationType': invitationType
+                //'targetId': holder.find('.target-id').val()
+            }
+        });
+    },
+    inviteUsersHandlers: function (invitationType, tabElement, excludeUserIds) {
+        // Sanity check.
+        if(tabElement === 'undefined' || tabElement.length === 0){
+            return; // Do nothing.
+        }
+        this.inviteUsersFiltersHandler(invitationType, tabElement, excludeUserIds);
+        this.inviteUsersClearFiltersHandler(invitationType, tabElement, excludeUserIds);
+        this.searchFieldHandler(invitationType, tabElement, excludeUserIds);
+        this.inviteUsersCheckboxHandler(invitationType, tabElement, excludeUserIds);
+        this.inviteUserCheckboxHandler(invitationType, tabElement, excludeUserIds);
+        this.sortingInviteUsersTable(invitationType, tabElement, excludeUserIds);
+        this.inviteUsersPaginatorHandler(invitationType, tabElement, excludeUserIds);
+    },
+    inviteUsersFiltersHandler: function(invitationType, tabElement, excludeUserIds) {
+        tabElement.on('ifChanged','.ft', function() {
+            utils.inviteUsersRequest(null, null, invitationType, tabElement, excludeUserIds);
+        });
+        tabElement.on('change','.ft', function() {
+            utils.inviteUsersRequest(null, null, invitationType, tabElement, excludeUserIds);
+        })
+    },
+    inviteUsersClearFiltersHandler: function(invitationType, tabElement, excludeUserIds) {
+        tabElement.on('click','.inviteUsersClearFilter', function() {
+            tabElement.find('input.ft').prop('checked', false).iCheck('update'); // Uncheck it
+            tabElement.find('select.ft').val(0); // Deselect it
+            tabElement.find('.searchField').val(''); // Clear search field
+            if (invitationType == 'user_group') {
+                $('.selectpicker').selectpicker('deselectAll');
+            }
+            utils.inviteUsersRequest(null, null, invitationType, tabElement, excludeUserIds);
+        })
+    },
+    searchFieldHandler: function (invitationType, tabElement, excludeUserIds) {
+        tabElement.on('keyup', '.searchField', function (e) {
+            if (e.keyCode === 8 && $(this).val() !== null) {
+                utils.inviteUsersRequest(null, null, invitationType, tabElement, excludeUserIds);
+            } else if (e.keyCode !== 32) {
+                utils.inviteUsersRequest(null, null, invitationType, tabElement, excludeUserIds);
+            }
+        });
+    },
+    inviteUsersCheckboxHandler: function(invitationType, tabElement, excludeUserIds) {
+        tabElement.on('change','.inviteAllCheckbox', function() {
+            var inviteAll = '';
+            if ($(this).is(":checked")) {
+                inviteAll = 1;
+            } else {
+                inviteAll = 0;
+            }
+            utils.inviteUsersRequest(inviteAll, null, invitationType, tabElement, excludeUserIds, $(this));
+        })
+    },
+    inviteUserCheckboxHandler: function(invitationType, tabElement, excludeUserIds) {
+        tabElement.on('change','.inviteUserCheckbox', function() {
+            $(this).addClass('justClicked');
+            utils.handleUserTableSelection(null, null, invitationType, tabElement, excludeUserIds, $(this));
+        })
+    },
+    sortingInviteUsersTable: function(invitationType, tabElement, excludeUserIds) {
+        tabElement.on('click','.orderUsr', function() {
+            tabElement.find('.orderBy').data('orderbycolumn', $(this).data('orderbycolumn'));
+            var orderTypeInput = tabElement.find('.orderType');
+            if ($(this).hasClass('sorting')) {
+                var allSortings = $('.sorting');
+                allSortings.removeClass('sorting_asc');
+                allSortings.removeClass('sorting_desc');
+                $(this).removeClass('sorting');
+                $(this).addClass('sorting_asc');
+                orderTypeInput.data('order', 'asc');
+            } else {
+                if ($(this).hasClass('sorting_asc')) {
+                    $(this).removeClass('sorting_asc');
+                    $(this).addClass('sorting_desc');
+                    orderTypeInput.data('order', 'desc');
+                } else {
+                    $(this).removeClass('sorting_desc');
+                    $(this).addClass('sorting_asc');
+                    orderTypeInput.data('order', 'asc');
+                }
+            }
+            utils.inviteUsersRequest(null, null, invitationType, tabElement, excludeUserIds);
+        })
+    },
+    inviteUsersPaginatorHandler: function(invitationType, tabElement, excludeUserIds) {
+        tabElement.on('click','.inviteUserPage', function() {
+            var page = '';
+            if (tabElement.find('.inviteAllCheckbox').is(":checked")) {
+                page = "&page=" + $(this).data('page') + "&inviteAll=" + 1;
+            } else {
+                page = "&page=" + $(this).data('page');
+            }
+            utils.inviteUsersRequest(null, page, invitationType, tabElement, excludeUserIds);
+        })
+    },
+    pupilsInsuranceReportRequest: function (selectAll, page, tabElement) {
+        //safari fix
+        if (selectAll === undefined) {
+            selectAll = null;
+        }
+        if (page === undefined) {
+            page = null;
+        }
+        var pupil = tabElement.find('.pupil').is(":checked") ? 1 : 0,
+            classField = tabElement.find('.class'),
+            classValue = (typeof classField.val() === 'undefined') ? 0 : classField.val(),
+            classDivisionField = tabElement.find('.classDivision'),
+            classDivision = (typeof classDivisionField.val() === 'undefined') ? 0 : classDivisionField.val(),
+            searchText = tabElement.find('.searchField').val(),
+            selectPupilId = 0,
+            justClicked = $('.justClicked'),
+            userId = '',
+            month = $('#month').val();
+        let pupilRow = justClicked.closest('.clickable_row');
+        if (classValue > 0) {
+            classDivisionField.prop('disabled', true);
+        } else {
+            classDivisionField.prop('disabled', false);
+        }
+
+        if (classDivision > 0) {
+            classField.prop('disabled', true);
+        } else {
+            classField.prop('disabled', false);
+        }
+        let correctionCode = pupilRow.find('.correctionCodes').val();
+        if (pupilRow.find('.selectUserCheckbox').is(":checked")) {
+            userId = pupilRow.find('.selectUserCheckbox').data('userid');
+            selectPupilId = userId + "_1";
+        } else {
+            userId = pupilRow.find('.selectUserCheckbox').data('userid');
+            selectPupilId = userId + "_0";
+        }
+
+        var urlString = "/ajax/getAdultPupilsTbl?&pupil=" + pupil + "&classValue=" + classValue + "&classDivision="
+            + classDivision + "&selectPupilId=" + selectPupilId + "&correctionCode=" + correctionCode + "&month=" + month;
+        if (selectAll !== null) {
+            urlString += "&selectAll=" + selectAll;
+        }
+        if (page !== null) {
+            urlString = urlString + page;
+        } else {
+            urlString = urlString + "&page=" + tabElement.find('#currentPageSelector').data('page');
+        }
+
+        if (searchText !== '') {
+            urlString = urlString + "&searchText=" + searchText;
+        }
+
+        if (!$('div').hasClass('selectPupilsTbl')) {
+            return;
+        }
+        // Check if we already send the currentInviteUsersRequest since we dont want to send it multiple times.
+        if (currentSelectUsersRequest == null || correctionCode != undefined) {
+            currentSelectUsersRequest = $.ajax({
+                method: "GET",
+                url: urlString,
+                dataType: "html",
+                beforeSend: function () {
+                    utils.loaderShow('table-select-users');
+                }
+            }).done(function (data) {
+                currentSelectUsersRequest = null;
+                var jsonObj = JSON.parse(data);
+                tabElement.find('.selectPupilsTbl').html(jsonObj.htmlData);
+                $('a[href="#' + tabElement[0].id + '"]').find('#numParticipants').html(jsonObj.numSelected);
+                tabElement.find('.numberSelected').val(jsonObj.numSelected);
+                // Update tab counter, if relevant.
+                var tabContentSelector = tabElement.selector;
+                if (!utils.isEmpty(tabContentSelector) && tabContentSelector.indexOf("#") === 0) {
+                    var tab = $('a[href="' + tabContentSelector + '"]');
+                    if (!utils.isEmpty(tab)) {
+                        var counterBadge = tab.find('span.badge');
+                        var newCount = parseInt(jsonObj.numSelected);
+                        if (!utils.isEmpty(counterBadge) && !utils.isEmpty(newCount) && !isNaN(newCount)) {
+                            // Update counter value
+                            counterBadge.html(newCount);
+                            // Update counter color
+                            counterBadge.removeClass('badge-warning');
+                            counterBadge.removeClass('badge-success');
+                            counterBadge.addClass(newCount > 0 ? 'badge-success' : 'badge-warning');
+                        }
+                    }
+                }
+
+                utils.loaderHide('table-select-users');
+            });
+        }
+    },
+    pupilsInsuranceReportHandler: function (tabElement) {
+        // Sanity check.
+        if (tabElement === 'undefined' || tabElement.length === 0) {
+            return; // Do nothing.
+        }
+        this.selectPupilsFiltersHandler(tabElement);
+        this.selectPupilsClearFiltersHandler(tabElement);
+        this.searchFieldReportHandler(tabElement);
+        this.selectPupilsCheckboxHandler(tabElement);
+        this.selectPupilCheckboxHandler(tabElement);
+        this.selectPupilsPaginatorHandle(tabElement);
+        this.pupilsCorrectionCodeHandler(tabElement);
+    },
+    searchFieldReportHandler: function (tabElement) {
+        tabElement.on('keyup', '.searchField', function (e) {
+            if (e.keyCode === 8 && $(this).val() !== null || e.keyCode !== 32) {
+                utils.pupilsInsuranceReportRequest(null, null, tabElement);
+            }
+        });
+    },
+    selectPupilsPaginatorHandle: function (tabElement) {
+        tabElement.on('click', '.selectPupilsPage', function () {
+            var page = '';
+            if (tabElement.find('.selectAllCheckbox').is(":checked")) {
+                page = "&page=" + $(this).data('page') + "&selectAll=" + 1;
+            } else {
+                page = "&page=" + $(this).data('page');
+            }
+            utils.pupilsInsuranceReportRequest(null, page, tabElement);
+        })
+    },
+    selectPupilsClearFiltersHandler: function (tabElement) {
+        tabElement.on('click', '.selectPupilsClearFilter', function () {
+            tabElement.find('input.ft').prop('checked', false).iCheck('update'); // Uncheck it
+            tabElement.find('select.ft').val(0); // Deselect it
+            tabElement.find('.searchField').val(''); // Clear search field
+            utils.pupilsInsuranceReportRequest(null, null, tabElement);
+        })
+    },
+    selectPupilsFiltersHandler: function (tabElement) {
+        tabElement.on('ifChanged', '.ft', function () {
+            utils.pupilsInsuranceReportRequest(null, null, tabElement);
+        });
+        tabElement.on('change', '.ft', function () {
+            utils.pupilsInsuranceReportRequest(null, null, tabElement);
+        })
+    },
+    selectPupilsCheckboxHandler: function (tabElement) {
+        tabElement.on('change', '.selectAll', function () {
+            var selectAll = '';
+            if ($(this).is(":checked")) {
+                selectAll = 1;
+            } else {
+                selectAll = 0;
+            }
+            utils.pupilsInsuranceReportRequest(selectAll, null, tabElement);
+        })
+    },
+    selectPupilCheckboxHandler: function (tabElement) {
+        tabElement.on('change', '.selectUserCheckbox', function () {
+            $(this).addClass('justClicked');
+            utils.pupilsInsuranceReportRequest(null, null, tabElement);
+        })
+    },
+    pupilsCorrectionCodeHandler: function (tabElement) {
+        tabElement.on('change', '.correctionCodes', function () {
+            $(this).addClass('justClicked');
+            utils.pupilsInsuranceReportRequest(null, null, tabElement);
+        })
+    },
+    progressShow: function(dataToSend, redirectUrl) {
+        // Show progress bar modal.
+        var modal = $('#progressModal');
+        modal.modal("show");
+        var ajaxCalls = 0;
+
+        // Update progress bar
+        var progressInterval = setInterval(function(){
+            // Dispatch AJAX request on every 500ms to update the progress. NB: 200 calls is the limit.
+            ++ajaxCalls;
+            var progressPercentage = 0;
+
+            $.ajax({
+                method: "GET",
+                url: '/ajax/getProgressUpdate',
+                data: dataToSend,
+                dataType: "json",
+                success: function (data) {
+                    progressPercentage = parseInt(data);
+                    // Stop the AJAX calling loop, if the process has STUCK or in case of ERROR.
+                    if(ajaxCalls > 300 || progressPercentage === -1 || progressPercentage === "NaN"){
+                        // Stop loop.
+                        clearInterval(progressInterval);
+                        // Show error message.
+                        $('.progress-info').html("<h4 class='red-text bold'>"+ i18next.t('Nastapi_greshka_pri_izpalnenie_na_operatsiyata') +"</h4>");
+                    }
+
+                    // Stop the AJAX calling loop, if process has successfully COMPLETED.
+                    if(progressPercentage >= 100){
+                        $('.progress-info').html("<h4 class='green-text bold'>"+ i18next.t('Operatsiyata_zavarshi_uspeshno') +"</h4>");
+                        setTimeout(function(){
+                            utils.progressHide(progressInterval, redirectUrl);
+                        }, 500);
+
+                    }
+
+                    // Update progress bar UI with the latest progress percentage number.
+                    var line = $('#progress-bar-line');
+                    line.css('width', progressPercentage+'%');
+                    $('#progress-bar-num').html(progressPercentage);
+
+                    // Update line coloring.
+                    var colorClass = 'red-haze';
+                    if(progressPercentage > 70){
+                        colorClass = 'green-sharp';
+                    } else if(progressPercentage > 30){
+                        colorClass = 'yellow-haze';
+                    }
+                    // Replace previous color with the new one.
+                    if(!line.hasClass(colorClass)){
+                        line.removeClass('red-haze');
+                        line.removeClass('yellow-haze');
+                        line.removeClass('green-sharp');
+                        line.addClass(colorClass);
+                    }
+                },
+                error: function () {
+                    utils.progressHide(progressInterval, redirectUrl);
+                }
+            });
+        }, 300);
+
+        // On completion hide progress bar and redirect.
+    },
+    progressHide: function(progressInterval, redirectUrl) {
+        // Stop the interval
+        clearInterval(progressInterval);
+        var modal = $('#progressModal');
+        modal.modal("hide");
+        // Redirect, if needed.
+        if(redirectUrl !== undefined && redirectUrl !== null && redirectUrl !== ''){
+            window.location = redirectUrl;
+        }
+    },
+    loaderShow: function(selector) {
+        $(selector).addClass('overlay');
+        $('.page-loader').show();
+    },
+    loaderHide: function(selector, updateFormButtons) {
+        $(selector).removeClass('overlay');
+        $('.page-loader').hide();
+
+        if(updateFormButtons || updateFormButtons === undefined ){
+            $('.form-horizontal').find('.btnForm').each(function() {
+                $(this).removeAttr('disabled');
+            });
+        }
+    },
+    editUploadedFiles: function() {
+        $('.remove-file').click(function() {
+            var filename = $(this).data('filename');
+            // CASE 1 - handle by filename
+            $('.' + filename).remove();
+            // CASE 2 - handle by file id
+            var fileId = $(this).data('file-id');
+            // 2.1 Hide visually.
+            var fileRow = $(this).closest('.form-group');
+            if(fileRow.length > 0){
+                fileRow.remove();
+            }
+            // 2.2 Keep in the deleted files field for backend manipulation.
+            var deletedFiles = $('#deleted-files-hidden');
+            var newValue = deletedFiles.val() === '' ? fileId : deletedFiles.val()+','+fileId;
+            deletedFiles.val(newValue);
+        })
+    },
+    saveAndCreateNew: function() {
+        $('#saveandcreatenew').click(function(e) {
+            e.preventDefault();
+            var sendData = {
+                'module': $(this).data('module')
+            };
+            $.ajax({
+                method: "POST",
+                url: "/ajax/saveAndCreateNew",
+                data: sendData
+            }).success(function() {
+                $('#saveandcreatenew').closest('.form-horizontal, .form-row-seperated').submit();
+            });
+        });
+    },
+    setDefaultGlobalDatepickerConfiguration: function() {
+        if ($.fn.datepicker) {
+            $.fn.datepicker.defaults.language = window.LOCALE;
+            $.fn.datepicker.defaults.format = "dd.mm.yyyy";
+            $.fn.datepicker.defaults.weekStart = 1;
+            $.fn.datepicker.defaults.autoclose = true;
+            $.fn.datepicker.defaults.todayHighlight = true;
+            $.fn.datepicker.defaults.keyboardNavigation = true;
+            $.fn.datepicker.defaults.startView = 3;
+            $.fn.datepicker.defaults.daysOfWeekHighlighted = [0, 6];
+            $.fn.datepicker.defaults.isRTL = App.isRTL();
+            $.fn.datepicker.defaults.pickerPosition = App.isRTL() ? "bottom-right" : "bottom-left";
+        }
+    },
+    setDefaultGlobalDataTableConfiguration: function() {
+        if ($.fn.dataTable === undefined) {
+            return;
+        }
+        $.extend(true, $.fn.dataTable.defaults, {
+            bAutoWidth: false,
+            dom: 'Blfrtip',
+            stateSave: true,
+            bLengthChange: false,
+            iDisplayLength: 50,
+            processing: true,
+            serverSide: true,
+            sorting: [
+                [0, 'asc']
+            ],
+            lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, i18next.t('Vsichki')]],
+            buttons: [{
+                extend: 'print',
+                className: 'btn dark btn-outline',
+                text: i18next.t('Printiray')
+            }, {
+                extend: 'copy',
+                className: 'btn red btn-outline',
+                text: i18next.t('Kopiray')
+            }, {
+                extend: 'pdf',
+                className: 'btn green btn-outline',
+                text: 'PDF',
+                filename: 'Shkolo export'
+            }, {
+                extend: 'excel',
+                className: 'btn yellow btn-outline ',
+                text: 'Excel',
+                filename: 'Shkolo export'
+            }, {
+                extend: 'csv',
+                className: 'btn purple btn-outline ',
+                text: 'CSV',
+                filename: 'Shkolo export'
+            }, {
+                extend: 'colvis',
+                className: 'btn dark btn-outline',
+                text: i18next.t('Koloni')
+            }, {
+                extend: 'pageLength',
+                className: 'btn blue btn-outline'
+            }],
+            language: {
+                buttons: {
+                    pageLength: {"-1": i18next.t('Vsichki'),_:i18next.t('$number_reda', {'number': "%d"})}
+                }
+            }
+        });
+    },
+    getDefaultDatetimepickerSettings: function() {
+        return {
+            language: window.LOCALE,
+            format: "dd.mm.yyyy hh:ii",
+            weekStart: 1,
+            autoclose: true,
+            minuteStep: 5,
+            todayHighlight: false,
+            keyboardNavigation: true,
+            isRTL: App.isRTL(),
+            pickerPosition: App.isRTL() ? "bottom-right" : "bottom-left"
+        };
+    },
+    initPhoneNumSelector: function(phonePrefix, phoneHidden, initialCountry) {
+
+        var phonePrefixElement = phonePrefix || $('#phone_num_prefix');
+        var newPhoneHiddenElement = phoneHidden || $('#new_phone_full_hidden');
+        var initialCountryCode = initialCountry || $('#initialCountry').val() || "bg";
+        if (phonePrefixElement.length) {
+            phonePrefixElement.intlTelInput({
+                preferredCountries: ["bg","es"],
+                initialDialCode: true,
+                initialCountry: initialCountryCode,
+                autoPlaceholder: true,
+                nationalMode: false,
+                autoHideDialCode: false,
+                separateDialCode: true,
+                formatOnInit: false,
+                utilsScript: "/js/external/intlTell-utils.js"
+            });
+
+            phonePrefixElement.keyup(function(e) {
+                var phoneVal = phonePrefixElement.val();
+                // CASE 1: SPECIAL CASE (internal phone number - it has slash)
+                if(phoneVal.indexOf("\\") !== -1 || phoneVal.indexOf("\/") !== -1) {
+                    phoneVal = phoneVal.replace(/\s/g, ''); // Firstly, remove whitespaces
+                    newPhoneHiddenElement.val(phoneVal);
+                }
+                // CASE 2: Regular phone number.
+                else {
+                    newPhoneHiddenElement.val(phonePrefixElement.intlTelInput("getNumber"));
+                }
+            });
+            utils.handlePhonePrefixChange(phonePrefixElement);
+        }
+    },
+    handlePhonePrefixChange: function (phonePrefixElement) {
+        if ($('.country-list').length) {
+            $('.country-list .country').click(function () {
+                var newPrefix     = $(this).data('dial-code');
+                var existingPhone = phonePrefixElement.intlTelInput("getNumber");
+                var oldPrefix     = phonePrefixElement.intlTelInput("getSelectedCountryData").dialCode;
+                var phoneNumber   = existingPhone.replace(oldPrefix, newPrefix);
+                $('#new_phone_full_hidden').val(phoneNumber);
+            });
+        }
+    },
+    handleActivationMsg: function() {
+        toastr.options = {
+            "closeButton": true,
+            "debug": false,
+            "positionClass": "toast-top-full-width",
+            "onclick": null,
+            "showDuration": "0",
+            "hideDuration": "0",
+            "timeOut": "0",
+            "extendedTimeOut": "0",
+            "showEasing": "swing",
+            "hideEasing": "linear",
+            "showMethod": "fadeIn",
+            "hideMethod": "fadeOut"
+        };
+        var msg = i18next.t('Imeylat_vi_ne_e_potvarden_Natisnete_') +
+            ' <a href="/profile/edit"><strong>'+ i18next.t('TUK') +'</strong></a> ' +
+            i18next.t('za_da_smenite_ili_potvardite_imeyla_si');
+        toastr.warning(msg);
+    },
+    handleResendMailActivationHref: function() {
+        $("#resendEmail").live('click', function() {
+            $.ajax({
+                method: "GET",
+                url: "/ajax/register/resendEmailActivation",
+                dataType: "json"
+            })
+                .done(function(data) {});
+        });
+    },
+    handleMissingSchoolYearMsg: function(isAdmin) {
+        toastr.options = {
+            "closeButton": true,
+            "debug": false,
+            "positionClass": "toast-top-full-width",
+            "onclick": null,
+            "showDuration": "0",
+            "hideDuration": "0",
+            "timeOut": "0",
+            "extendedTimeOut": "0",
+            "showEasing": "swing",
+            "hideEasing": "linear",
+            "showMethod": "fadeIn",
+            "hideMethod": "fadeOut"
+        };
+        var msg = i18next.t('Uchilishtniyat_administrator_vse_oshte_ne_e_kachil_danni_za_novata_uchebna_godina_Mozhe_da_razglezhdate_danni_ot_minali_godini');
+        if(isAdmin){
+            msg = i18next.t('Ne_e_kachen_Obrazets_№1_za_novata_uchebna_godina_Kachete_obrazetsa_ot_') + ' <a href="/admin/dataimport"> <strong>'+ i18next.t('TUK') +'</strong></a>';
+        }
+        toastr.error(msg);
+    },
+    showLoadingIssueWarning: function() {
+        toastr.options = {
+            "closeButton": true,
+            "debug": false,
+            "positionClass": "toast-top-full-width",
+            "onclick": null,
+            "showDuration": "500",
+            "hideDuration": "500",
+            "timeOut": "10000",
+            "extendedTimeOut": "0",
+            "showEasing": "swing",
+            "hideEasing": "linear",
+            "showMethod": "fadeIn",
+            "hideMethod": "fadeOut"
+        };
+        var msg = i18next.t('Nalitse_e_zabavyane_na_sayta_poradi_povishen_trafik_Po_vazmozhnost_polzvayte_<b>mobilnoto_prilozhenie</b>_dokato_ne_otstranim_problema');
+        toastr.error(msg);
+    },
+    attachGlobalLoaders: function() {
+        $(".btnSubmitEntityForm").live('click', function() {
+            // This is needed on the edit topic screen to fail the backend validation when the topic title is empty but preserve the markAsTaken endpoint
+            let topicTitle = $('#topicTitle');
+            if (topicTitle.length > 0 && topicTitle.val() === '') {
+                topicTitle.val('.');
+            }
+            // If there is an INVALID form on the screen, then skip the loader.
+            var form = $('form');
+            form.data('validator');
+            if (form.length && !form.valid()) {
+                $_isFormBeingSubmitted = false;
+                return;
+            }
+            $_isFormBeingSubmitted = true;
+            utils.loaderShow('portlet');
+        });
+        $(".btnSubmitAndCreateNewEntityForm").live('click', function() {
+            // If there is an INVALID form on the screen, then skip the loader.
+            var form = $('form');
+            if (form && !form.valid()) {
+                $_isFormBeingSubmitted = false;
+                return;
+            }
+            $_isFormBeingSubmitted = true;
+            utils.loaderShow('portlet');
+        });
+
+        $(".form-horizontal").not('.teacherAbsence').on('submit', function() {
+            // If there is an INVALID form on the screen, then skip next logic.
+            var form = $('.form-horizontal');
+            if (form.length && form.data('validator') && !form.valid()) {
+                $_isFormBeingSubmitted = false;
+                return;
+            }
+
+            // Just in case mark the form as being submitted and disabled the submit btn.
+            $_isFormBeingSubmitted = true;
+            $(this).find('.btnForm').attr('disabled', 'disabled');
+        });
+    },
+    attachGlobalTextareaResizer: function() {
+        var textareaArr = $(".textareaEx");
+        if (textareaArr.length === 0) {
+            return; // No text area fields on the screen.
+        }
+        var messageLastScrollHeight = textareaArr[0].scrollHeight;
+        var singleRowHeight = textareaArr.height(); // 19px is the size of a row.
+
+        // On textarea value change resize the text area, if needed.
+        textareaArr.bind('scroll keyup', function() {
+            var textArea = $(this);
+            messageLastScrollHeight = utils.resizeTextAreaExBasedOnContent(textArea, messageLastScrollHeight, singleRowHeight);
+        });
+
+        // On edit screen resize the text area, if needed (based on the content).
+        textareaArr.each(function() {
+            var textArea = $(this);
+            // If not empty, then recalculate the height.
+            if (textArea.val()) {
+                utils.resizeTextAreaExBasedOnContent(textArea, messageLastScrollHeight, singleRowHeight);
+            }
+        });
+    },
+    resizeTextAreaExBasedOnContent: function(textArea, messageLastScrollHeight, singleRowHeight) {
+        var limitRows = 10;
+
+        var prevRowCount = parseInt(textArea.attr("rows"));
+        textArea.attr("rows", "1"); // Magic! Do not touch :)
+        var newHeight = textArea.prop("scrollHeight");
+        var heightChange = newHeight - messageLastScrollHeight;
+        var newRowsCount = newHeight / singleRowHeight;
+
+        if (heightChange >= 0 && prevRowCount < limitRows) {
+            // Increase rows size. The rows size cannot surpass the limit.
+            newRowsCount = Math.min(newRowsCount, limitRows);
+        } else if (heightChange < 0 && prevRowCount > 1 && newRowsCount < limitRows) {
+            // Delete rows only if the newRowsCount is below the limit. (otherwise, we should not delete textarea rows)
+            // Decrease rows size. The rows size cannot go below 1.
+            newRowsCount = Math.max(newRowsCount, 1);
+        } else {
+            newRowsCount = prevRowCount; // In all other cases no change is requried.
+        }
+
+        textArea.attr("rows", newRowsCount);
+        return newHeight;
+    },
+    handlePaymentMethodBankAdditionalData: function() {
+        $(".payment_method_bank").click(function() {
+            if ($(this).is(":checked")) {
+                $('.paymentMethodBankAdditionalInfo').show();
+            } else {
+                $('.paymentMethodBankAdditionalInfo').hide();
+            }
+        })
+    },
+    /*START CODE FOR PAYMENT CONTRIBUTIONS*/
+    /*START CUSTOM CONTRIBUTION CODE*/
+    handleUserCustomPayments: function() {
+        $('.customUserPayments').live('click', function() {
+            var userId = $(this).data('userid');
+            var trId = 'user_' + userId;
+            var table = document.getElementById('tableCustomContributionTbody_' + userId);
+            table.innerHTML = null;
+            utils.createCustomContributionTable(userId);
+            $('#' + trId).toggle();
+        })
+    },
+    createCustomContributionTable: function(userId) {
+        var contributionRows = $('#table_contribution tbody').find('tr');
+        var contributionNum = contributionRows.length;
+        $('#custom_contribution_num_' + userId).val(contributionNum);
+        var customContributionData = utils.getCustomContribution(userId);
+
+        if (typeof customContributionData === 'object' && customContributionData !== null && customContributionData.paymentAmount !== null) {
+            var numRows = customContributionData.paymentAmount.length;
+            utils.buildCustomContributionTable(numRows, customContributionData.paymentAmount, customContributionData.paymentEndDate, userId);
+        } else {
+            numRows = contributionNum;
+            var i = 0;
+            customContributionData = {
+                paymentAmount: [],
+                paymentEndDate: []
+            };
+            contributionRows.each(function() {
+                if ($(this).find('.contributionValue').val() === "NaN") {
+                    customContributionData.paymentAmount[i] = '';
+                } else {
+                    customContributionData.paymentAmount[i] = $(this).find('.contributionValue').val();
+                }
+                customContributionData.paymentEndDate[i] = $(this).find('.contributionToDate').val();
+                i++;
+            });
+            utils.buildCustomContributionTable(numRows, customContributionData.paymentAmount, customContributionData.paymentEndDate, userId);
+        }
+    },
+    buildCustomContributionTable: function(numRows, paymentAmount, paymentEndDate, userId) {
+        var totalAmount = 0;
+        for (var i = 0; i < numRows; i++) {
+            var table = document.getElementById('tableCustomContributionTbody_' + userId);
+            var row = table.insertRow(i);
+            var customOperations = row.insertCell(0);
+            var customContributionNum = row.insertCell(1);
+            var customContributionAmount = row.insertCell(2);
+            var customContributionEndDate = row.insertCell(3);
+            var rowNum = parseInt(i + 1);
+            // Add some text to the new cells:
+            if (i === 0) {
+                customOperations.innerHTML = "";
+            } else {
+                customOperations.innerHTML = '<button class="deleteDuplicateContribution btn btn-circle btn-danger" type="button" onClick="utils.removeCustomContribution(' + userId + ');" title="'+ i18next.t('Iztriy_ekzemplyar') +'"><i class="icon-trash"></i></button>';
+            }
+            customContributionNum.innerHTML = "<span class='customContributionNum'>" + rowNum + "</span>";
+            // customContributionAmount.innerHTML = "<input type='text' value='" + $(this).find('.contributionValue').val() + "' class='customPaymentAmount customPaymentAmount_" + userId + "' data-userid='" + userId + "' />";
+            // customContributionEndDate.innerHTML = "<input type='text' value='" + $(this).find('.contributionToDate').val() + "' class='customContributionEndDate customContributionEndDate_" + userId + "' />";
+            customContributionAmount.innerHTML = "<input type='text' size='10' value='" + paymentAmount[i] + "' class='customPaymentAmount customPaymentAmount_" + userId + "' data-userid='" + userId + "' />";
+            customContributionEndDate.innerHTML = "<input type='text' value='" + paymentEndDate[i] + "' class='customContributionEndDate customContributionEndDate_" + userId + "' />";
+
+            utils.customContributionEndDate($(this).find('.contributionToDate').datepicker('getDate'));
+
+            totalAmount = parseFloat(totalAmount) + parseFloat(paymentAmount[i]);
+        }
+
+        if (totalAmount.toFixed(2) !== "NaN") {
+            $('.customTotalContributionValue_' + userId).val(totalAmount.toFixed(2));
+        } else {
+            $('.customTotalContributionValue_' + userId).val();
+        }
+    },
+    getCustomContribution: function(userId) {
+        var returnData = '';
+        $.ajax({
+            method: "get",
+            url: "/ajax/getCustomContribution?userid=" + userId,
+            dataType: "json",
+            async: false
+        }).success(function(data) {
+            returnData = data;
+        });
+        return returnData;
+    },
+    customPaymentAmountHandler: function() {
+        // Only NUMERIC input and  fullstop (46), 49-57 are numbers)
+        // + backspace (8), tab (9), Enter (13), <- 37, up (38), -> (39), down (40).
+        var legalInput = [8, 9, 13, 37, 38, 39, 40, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57];
+        var customPaymentAmount = $('.customPaymentAmount');
+        customPaymentAmount.live('keypress', function(evt) {
+            var charCode = (evt.which) ? evt.which : evt.keyCode;
+            return legalInput.indexOf(charCode) >= 0;
+        });
+
+        customPaymentAmount.live('focusout', function() {
+            var userId = $(this).data('userid');
+
+            if ((isNaN($(this).val())) || ($(this).val() === '')) {
+                $(this).val();
+            } else {
+                $(this).val(parseFloat($(this).val()).toFixed(2));
+            }
+            var val = parseFloat($(this).val());
+            $('#customTotalContributionValue_' + userId).html(val.toFixed(2));
+            utils.recalculateCustomContribution(userId, val.toFixed(2));
+
+        });
+    },
+    recalculateCustomContribution: function(userId, paymentAmount) {
+        var contributionNum = $('#tableCustomContributionTbody_' + userId + ' tr').length;
+        var contributionValue = parseFloat(paymentAmount / contributionNum).toFixed(2);
+
+        $('.customPaymentAmount_' + userId).each(function() {
+            if (String(contributionValue) !== '0.00') {
+                $(this).val(contributionValue);
+            }
+        });
+    },
+    customContributionEndDate: function(date) {
+        $(".customContributionEndDate").datepicker({});
+        if (date instanceof Date) {
+            $(this).datepicker('setDate', date);
+        }
+    },
+    addCustomContribution: function() {
+        $('.duplicate_custom_contribution').live('click', function() {
+            var userId = $(this).data('userid');
+            var userContributionTable = $('#tableCustomContributionTbody_' + userId);
+            var row = userContributionTable.children('tr:first').clone();
+            row.find('input').val('');
+            row.find('td:eq(0)').html('<button class="btn btn-circle btn-danger" type="button" onClick="utils.removeCustomContribution(' + userId + ');" title="'+ i18next.t('Iztriy_ekzemplyar') +'"><i class="icon-trash"></i></button>');
+            userContributionTable.append(row);
+            utils.customContributionIdCounter(userId);
+            utils.customContributionEndDate();
+            utils.recalculateCustomContribution(userId, parseFloat($('#customTotalContributionValue_' + userId).html()).toFixed(2));
+        });
+    },
+    customContributionIdCounter: function(userId) {
+        var i = 1;
+        $('#tableCustomContributionTbody_' + userId + ' > tr').each(function() {
+            $(this).find('.customContributionNum').html(i);
+            $('#custom_contribution_num_' + userId).val(i);
+            $('#contributionNum_' + userId).html(i);
+            i++;
+        });
+    },
+    removeLastRowCustomContribution: function(userId) {
+        var contributionNum = $('#tableCustomContributionTbody_' + userId + ' tr').length;
+        if (contributionNum > 1) {
+            $('#tableCustomContributionTbody_' + userId + ' tr:last').remove();
+            utils.customContributionIdCounter(userId);
+            utils.recalculateCustomContribution(userId, parseFloat($('#customTotalContributionValue_' + userId).html()).toFixed(2));
+        }
+    },
+    removeCustomContribution: function(userId) {
+        if ($('#tableCustomContributionTbody_' + userId + ' tr').length === 1) {
+            alert(i18next.t('Vavedete_pone_1_edinitsa'));
+        } else {
+            var qty = $('#custom_contribution_num_' + userId);
+            var currentVal = parseInt(qty.val());
+            if (!isNaN(currentVal) && currentVal > 1) {
+                qty.val(currentVal - 1);
+            }
+            $('#tableCustomContributionTbody_' + userId + ' tr:last').remove();
+            utils.customContributionIdCounter(userId);
+            utils.customContributionEndDate();
+            utils.recalculateCustomContribution(userId, parseFloat($('#customTotalContributionValue_' + userId).html()).toFixed(2));
+        }
+    },
+    saveCustomContribution: function() {
+        $('.saveCustomContribution').live('click', function() {
+            var userId = $(this).data('userid');
+            var paymentAmount = [];
+            var paymentEndDate = [];
+            $('.customPaymentAmount_' + userId).each(function() {
+                paymentAmount.push($(this).val());
+            });
+
+            $('.customContributionEndDate_' + userId).each(function() {
+                paymentEndDate.push($(this).val());
+            });
+            var sendData = {};
+            sendData.userId = userId;
+            sendData.paymentAmount = paymentAmount;
+            sendData.paymentEndDate = paymentEndDate;
+
+            $.ajax({
+                method: "POST",
+                url: "/ajax/saveCustomContribution",
+                data: sendData
+            }).success(function() {
+                utils.saveCustomContributionSuccessMsg();
+            });
+        });
+
+    },
+    saveCustomContributionSuccessMsg: function() {
+        toastr.options = {
+            "closeButton": true,
+            "debug": false,
+            "positionClass": "toast-top-right",
+            "onclick": null,
+            "showDuration": "1000",
+            "hideDuration": "1000",
+            "timeOut": "5000",
+            "extendedTimeOut": "1000",
+            "showEasing": "swing",
+            "hideEasing": "linear",
+            "showMethod": "fadeIn",
+            "hideMethod": "fadeOut"
+        };
+        var msg = i18next.t('Uspeshno_zapazihte_promenite');
+        toastr.success(msg);
+    },
+    /*END CUSTOM CONTRIBUTION CODE*/
+    addContribution: function() {
+        $('#duplicate_contribution').live('click', function() {
+            var mainContribution = $('#contribution_main');
+            var row = mainContribution.clone().removeAttr("id");
+            row.find('input').val('');
+
+            //predefine new row with data from first one
+            row.find('input[name="contribution_value[]"]').val(mainContribution.find('input[name="contribution_value[]"]').val());
+            row.find('input[name="contribution_to_date[]"]').val(mainContribution.find('input[name="contribution_to_date[]"]').val());
+
+            var contributionTable = $('#table_contribution').find('tbody');
+            contributionTable.append(row);
+            contributionTable.find('tr.list_added:last td.contribution_delete_duplicate .deleteDuplicateContribution').show();
+            utils.contributionIdCounter();
+        });
+    },
+    removeContribution: function(t) {
+        if ($('tr.list_added').length === 1) {
+            alert(i18next.t('Vavedete_pone_1_edinitsa'));
+        } else {
+            var qty = $('.spinner-input');
+            var currentVal = parseInt(qty.val());
+            if (!isNaN(currentVal) && currentVal > 1) {
+                qty.val(currentVal - 1);
+            }
+            t.closest('tr.list_added').remove();
+            utils.contributionIdCounter();
+            utils.recalculateContributionValue();
+            utils.recalculateContributionDates();
+        }
+    },
+    removeLastRowContribution: function() {
+        if (!$('tr.list_added:last').is("#contribution_main")) {
+            var contributionTable = $('#table_contribution').find('tbody');
+            contributionTable.find('tr.list_added:last').remove();
+        }
+    },
+    contributionIdCounter: function() {
+        var i = 1;
+        var contributionTable = $('#table_contribution').find('tbody');
+        contributionTable.find('tr').each(function() {
+            $(this).find('.contribution_num_duplicate > .num').html(i);
+            $('.contributionNum').html(i);
+            i++;
+        });
+    },
+    contributionCountIncrease: function() {
+        $('#duplicate_contribution').live('click', function() {
+            var qty = $('.spinner-input');
+            var currentVal = parseInt(qty.val());
+            if (!isNaN(currentVal) && currentVal > 0) {
+                qty.val(currentVal + 1);
+                $('.contributionNum').html(currentVal + 1);
+                utils.recalculateContributionValue();
+                utils.recalculateContributionDates();
+            }
+        });
+    },
+    contributionCountDecrease: function() {
+        $('#remove_last_duplicate_contribution').live('click', function() {
+            var qty = $('.spinner-input');
+            var currentVal = parseInt(qty.val());
+            if (!isNaN(currentVal) && currentVal > 1) {
+                qty.val(currentVal - 1);
+                $('.contributionNum').html(currentVal - 1);
+                utils.recalculateContributionValue();
+                utils.recalculateContributionDates();
+            }
+        });
+    },
+    contributionDateHandler: function() {
+        $(".contributionToDate").datepicker({});
+        $("#payment_end_date").on("changeDate", function(e) {
+            $('.contributionToDate').datepicker('setDate', e.date);
+        });
+    },
+    recalculateContributionValue: function() {
+        var contributionNum = $('#table_contribution tbody').find('tr').length;
+        var paymenAmountField = $('#payment_amount');
+        var paymentAmount = '';
+
+        if ((isNaN(paymenAmountField.val())) || (paymenAmountField.val() === '')) {
+            paymentAmount = 0;
+        } else {
+            paymentAmount = parseFloat(paymenAmountField.val()).toFixed(2);
+        }
+        var contributionValue = parseFloat(paymentAmount / contributionNum).toFixed(2);
+
+        $('.contributionValue').each(function() {
+            if (String(contributionValue) !== '0.00') {
+                $(this).val(contributionValue);
+            }
+        });
+    },
+    recalculateTotalAmount: function() {
+        var newTotalAmount = 0;
+        $('.contributionValue').each(function() {
+            newTotalAmount = parseFloat(newTotalAmount) + parseFloat($(this).val());
+        });
+        $('#payment_amount').val(newTotalAmount.toFixed(2));
+        $('.contributionTotalAmount').html(newTotalAmount.toFixed(2));
+    },
+    handleContributionChange: function() {
+        var newContributionValue = 0;
+        $(".contributionValue").on('change', function() {
+            $('.contributionValue').each(function() {
+                newContributionValue += parseFloat(newContributionValue + $(this).val()).toFixed(2);
+            });
+        });
+        if (newContributionValue !== 0) {
+            $('#payment_amount').val(newContributionValue);
+        }
+    },
+    recalculateContributionDates: function() {
+        var contributionNum = $('#table_contribution').find('tr').length - 2;
+        var endDate = $("#payment_end_date").datepicker("getDate");
+
+        var oneDay = 24 * 60 * 60 * 1000; // hours*minutes*seconds*milliseconds
+        var today = new Date();
+        var secondDate = new Date(endDate);
+
+        var diffDays = Math.round(Math.abs((today.getTime() - secondDate.getTime()) / (oneDay)));
+        var daysBetweenContributions = parseInt(diffDays / contributionNum);
+        var i = 1;
+        $('.contributionToDate').each(function() {
+            var days = daysBetweenContributions * i;
+            var contributionDate = null;
+            if (endDate !== null) {
+                contributionDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() + days);
+            } else {
+                contributionDate = null;
+            }
+
+            if (i === contributionNum) {
+                if (endDate instanceof Date) {
+                    $(this).datepicker('setDate', endDate);
+                }
+            } else {
+                if (contributionDate instanceof Date) {
+                    $(this).datepicker('setDate', contributionDate);
+                }
+            }
+            i++;
+        });
+    },
+    /*END CODE FOR PAYMENT CONTRIBUTIONS*/
+    genericCheckboxHandlers: function() {
+        // Generic <td> checkbox handler.
+        var clickableCells = $('.clickable_cell');
+        clickableCells.die('click').live('click', function(ev) {
+            if (!$(ev.target).is('input')
+                && !$(ev.target).is('span')
+                && !$(ev.target).hasClass('iCheck-helper')) {
+                // Simulate click on the internal checkbox.
+                var checkbox = $(this).find("[type=checkbox]");
+                // NB: Custom handling for icheck styled checkboxes.
+                if(checkbox.hasClass('icheck')){
+                    checkbox.parent().find('.iCheck-helper').click();
+                } else{
+                    checkbox.click();
+                }
+            }
+        });
+        // Generic <td><input type="checkbox">  handler.
+        var genericCounter = $('#selectedItemsNum');
+        clickableCells.find('input[type=checkbox]').die('click').live('click', function() {
+            genericCounter.html(clickableCells.find('input:checked').size());
+        });
+        // SELECT_ALL handler.
+        var selectAll = $('.select-all');
+        // NB: Custom handling for icheck styled checkboxes.
+        var event = selectAll.hasClass('icheck') ? "ifChanged" : "click";
+        selectAll.die(event).live(event, function() {
+            // If SELECT_ALL is checked, then check all target checkboxes on the screen.
+            var doCheck = $(this).is(":checked");
+            var targetId = $(this).attr("targetid");
+            var targets = $('.' + targetId);
+            var size = targets.length;
+
+
+            targets.each(function() {
+                var thisCbx = $(this);
+                if (doCheck) {
+                    if (!thisCbx.is(":checked")) {
+                        // Check.
+                        if (size > 20) {
+                            // NB: Custom handling for icheck styled checkboxes.
+                            if(thisCbx.hasClass('icheck')){
+                                thisCbx.parent().find('.iCheck-helper').click();
+                            } else{
+                                thisCbx.prop('checked', true);
+                            }
+                        } else {
+                            // NB: Custom handling for icheck styled checkboxes.
+                            if(thisCbx.hasClass('icheck')){
+                                thisCbx.parent().find('.iCheck-helper').click();
+                            } else{
+                                thisCbx.click();
+                            }
+                        }
+                    }
+                } else if (thisCbx.is(":checked")) {
+                    // Un-check.
+                    if (size > 20) {
+                        // NB: Custom handling for icheck styled checkboxes.
+                        if(thisCbx.hasClass('icheck')){
+                            thisCbx.parent().find('.iCheck-helper').click();
+                        } else{
+                            thisCbx.prop('checked', false);
+                        }
+                    } else {
+                        // NB: Custom handling for icheck styled checkboxes.
+                        if(thisCbx.hasClass('icheck')){
+                            thisCbx.parent().find('.iCheck-helper').click();
+                        } else{
+                            thisCbx.click();
+                        }
+                    }
+                }
+            });
+        });
+        // Select CLICKABLE_ROW handler.
+        $('.clickable_row').die('click').live('click', function(ev) {
+            if ($(ev.target).is('input') ||
+                $(ev.target).is('select') ||
+                $(ev.target).is('span') ||
+                $(ev.target).hasClass('clickable_cell') ||
+                $(ev.target).hasClass('select-all') ||
+                $(ev.target).hasClass('mute') ||
+                $(ev.target).hasClass('iCheck-helper')) {
+                return; // Checkbox click.
+            }
+            var checkboxCell = $(this).find(".clickable_cell").first();
+            var checkbox = checkboxCell.find("[type=checkbox]");
+            // NB: Custom handling for icheck styled checkboxes.
+            if(checkbox.hasClass('icheck')){
+                checkbox.parent().find('.iCheck-helper').click();
+            } else{
+                checkbox.click();
+            }
+        });
+
+        // Select CLICKABLE_TXT handler.
+        $('.clickable_txt').die('click').live('click', function() {
+            //var checkboxCell = $(this).siblings(".clickable_cell").first();
+            var checkbox = $(this).prev("[type=checkbox]");
+            // NB: Custom handling for icheck styled checkboxes.
+            if(checkbox.hasClass('icheck')){
+                checkbox.parent().find('.iCheck-helper').click();
+            } else{
+                checkbox.click();
+            }
+        });
+    },
+    showToastrMessage: function(msg, type, msgCode, timeOut) {
+        timeOut = (timeOut!== undefined) ? timeOut : 2000;
+        toastr.options = {
+            "closeButton": true,
+            "onCloseClick": function() {if(msgCode !== undefined && msgCode !== null){utils.dispatchCloseMessageRequest(msgCode);}},
+            "debug": false,
+            "positionClass": "toast-top-right",
+            "onclick": null,
+            "showDuration": "500",
+            "hideDuration": "500",
+            "timeOut": timeOut,
+            "extendedTimeOut": "3000",
+            "showEasing": "swing",
+            "hideEasing": "linear",
+            "showMethod": "fadeIn",
+            "hideMethod": "fadeOut"
+        };
+
+        // do not show toast messages twice when pressing back button and page was cached
+        var navigationEntry = performance.getEntriesByType("navigation")[0];
+        var navTransferSizeIsEmpty = navigationEntry.transferSize === 0;
+        var navTypeIsBackForward = navigationEntry.type === "back_forward";
+        if (!navTransferSizeIsEmpty || !navTypeIsBackForward) {
+            if (String(type) === "warning") {
+                toastr.warning(msg);
+            } else if (String(type) === "error") {
+                toastr.error(msg);
+            } else if (String(type) === "info") {
+                toastr.info(msg);
+            } else {
+                toastr.success(msg);
+            }
+        }
+    },
+    /**
+     * Shows a toaster message BUT only if another toaster with the same message does not already exist. I know of the
+     * toaster ""preventDuplicates" and "preventOpenDuplicates" options but they did not work the way I needed.
+     *
+     * NOTE: it is slower that the standard "utils.showToastrMessage()" method.
+     *
+     * @param message
+     * @param type
+     */
+    showToastrMessageWithoutDuplication: function (message, type) {
+        var displayToast = true;
+        const currentlyDisplayedToast = $('.toast');
+        var currentlyDisplayedToastClass = '';
+
+        if (type === "warning") {
+            currentlyDisplayedToastClass = 'toast-warning';
+        } else if (type === "error") {
+            currentlyDisplayedToastClass = 'toast-error';
+        } else if (type === "info") {
+            currentlyDisplayedToastClass = 'toast-info';
+        } else {
+            currentlyDisplayedToastClass = 'toast-success';
+        }
+
+        currentlyDisplayedToast.each(function () {
+            if ($(this).hasClass(currentlyDisplayedToastClass)) {
+                const currentlyDisplayedToastTextBox = $(this).find($('.toast-message')).first();
+                if (currentlyDisplayedToastTextBox && currentlyDisplayedToastTextBox.text() === message) {
+                    displayToast = false;
+                    // Since we know we must not display toast just break the loop early.
+                    return false;
+                }
+            }
+        });
+
+        if (displayToast) {
+            utils.showToastrMessage(message, type);
+        }
+    },
+    initTimePickers: function() {
+        var timepickerClocks = $('.timePickerClock');
+        timepickerClocks.off();
+        timepickerClocks.click(function() {
+            // Simulate click on the input field.
+            $(this).siblings('.timepicker').first().click();
+        });
+    },
+    handleVerifyUserBtns: function() {
+        $('.verifyUserBtn').click(function() {
+            var value = $(this).data('verifyid');
+            var form = $(this).closest('.verifyUserFormBox').find('.verifyUserForm');
+            form.find('#verify_status').val(value);
+            var confirmText = '';
+            if (String(value) === '2') {
+                confirmText = i18next.t('Sigurni_li_ste_che_zhelaete_da_aktivirate_tozi_profil?');
+            } else {
+                confirmText = i18next.t('Sigurni_li_ste_che_zhelaete_da_premahnete_tozi_profil?');
+            }
+            if (confirm(confirmText)) {
+                form.submit();
+            }
+            return false;
+        })
+    },
+    numberOnlyRestriction: function(e, field, skipError, additionalSymbols) {
+        if (field === undefined) {
+            field = null;
+        }
+        // Allow: backspace, delete, tab, escape
+        var allowSymbolArr = [46, 8, 9, 27, 13];
+        if(additionalSymbols !== undefined) {
+            // Allow additional symbols
+            $.merge(allowSymbolArr, additionalSymbols);
+        }
+        // Allow: backspace, delete, tab, escape, enter
+        if ($.inArray(e.keyCode, allowSymbolArr) !== -1 ||
+            // Allow: Ctrl+A
+            (e.keyCode === 65 && e.ctrlKey === true) ||
+            // Allow: Ctrl+C
+            (e.keyCode === 67 && e.ctrlKey === true) ||
+            // Allow: Ctrl+V
+            (e.keyCode === 86 && e.ctrlKey === true) ||
+            // Allow: Ctrl+X
+            (e.keyCode === 88 && e.ctrlKey === true) ||
+            // Allow: home, end, left, right
+            (e.keyCode >= 35 && e.keyCode <= 39)) {
+            // let it happen, don't do anything
+            $('#' + field[0].id + '_error').remove();
+            return;
+        }
+        // Ensure that it is a number and stop the keypress
+        if ((e.shiftKey || (e.keyCode < 48 || e.keyCode > 57)) && (e.keyCode < 96 || e.keyCode > 105)) {
+            if (!skipError && $('#' + field[0].id + '_error').length === 0) {
+                if (field.hasClass('errorAfterParent')) {
+                    $('<span id="' + field[0].id + '_error" class="help-block help-block-error">'+ i18next.t('Vavezhdayte_samo_tsifri') +'</span>').insertAfter(field.parent().parent().parent());
+                } else {
+                    field.closest('.form-group').addClass('has-error');
+                    $('<span id="' + field[0].id + '_error" class="help-block help-block-error">'+ i18next.t('Vavezhdayte_samo_tsifri') +'</span>').insertAfter(field);
+                }
+            }
+            e.preventDefault();
+        } else {
+            $('#' + field[0].id + '_error').remove();
+        }
+    },
+    inviteTabClickHandler: function() {
+        if (document.getElementById("invitedUsersTblHolder")) {
+            $('.tabInvites').click(function() {
+                //If the screen is already loaded, then no need of second call.
+                if (!$('table').hasClass('invitedUsersTbl')) {
+                    utils.dispatchGetInviteRequest();
+                }
+            });
+        }
+    },
+    invitedUsersPaginatorHandler: function() {
+        $('.invitedUsersPage').die('click').live('click', function() {
+            $('#pageNum').val($(this).data('page')); // Update current page data.
+            utils.dispatchGetInviteRequest(); // Dispatch new AJAX call.
+        });
+    },
+    invitedUsersFilterBtnsHandler: function() {
+        $('.showInvitesFt').live('change', function() {
+            var showInvitesFilter = $('.showInvitesFt');
+            if ($(this).is(":checked")) {
+                // Disable the other filters.
+                showInvitesFilter.not(this).parent().addClass('disabled');
+                showInvitesFilter.not(this).prop('disabled', true);
+            } else {
+                // Enable the other filters.
+                showInvitesFilter.not(this).parent().removeClass('disabled');
+                showInvitesFilter.not(this).attr('disabled', false);
+            }
+            utils.dispatchGetInviteRequest();
+        });
+    },
+    dispatchGetInviteRequest: function() {
+        $.ajax({
+            method: "GET",
+            url: "/ajax/getInvitesTbl",
+            data: utils.buildFilterParams(),
+            dataType: "html",
+            beforeSend: function() {
+                utils.loaderShow('invitedUsersTblHolderClass');
+            }
+        }).done(function(data) {
+            $('#invitedUsersTblHolder').html(data);
+            utils.loaderHide('invitedUsersTblHolderClass');
+            utils.invitationResponseBtn(); // Attach btn listeners.
+            App.initAjax();
+        });
+    },
+    buildFilterParams: function() {
+        return {
+            "isEvent": $('#isEvent').val().trim(),
+            "contextId": $('#contextId').val(),
+            "page": $('#pageNum').val(),
+            "filter": utils.getInviteFilter()
+        };
+    },
+    getInviteFilter: function() {
+        var filter = '';
+        $('.showInvitesFt').each(function() {
+            if ($(this).is(":checked")) {
+                filter = $(this).attr('value');
+            }
+        });
+        return filter;
+    },
+    invitationResponseBtn: function() {
+        $('.invitationResponseBtn').live('click', function() {
+            var invitation = $(this).data('invitation');
+            var attending = $(this).data('attending');
+
+            var btn = $(this);
+            var listInvite = null;
+            btn.button('loading');
+            if ($(this).hasClass('listUserInvitation')) {
+                listInvite = 1;
+            } else {
+                listInvite = 0;
+            }
+            $.ajax({
+                method: "GET",
+                url: "/ajax/subscribeUserForEvent?invitation=" + invitation + "&attending=" + attending + "&listInvite=" + listInvite,
+                dataType: "html"
+            }).done(function(data) {
+                btn.button('reset');
+                if (btn.hasClass('listUserInvitation')) {
+                    var d = new Date();
+                    $('#date_invitation_' + invitation).html(d.getDate() + "." + (d.getMonth()<10?'0':'') + parseInt(d.getMonth() + 1) + "." + d.getFullYear() + " " + d.getHours() + ":" + (d.getMinutes()<10?'0':'') + d.getMinutes());
+                    $('#status_invitation_' + invitation).html(data);
+                } else {
+                    var inviteResponseBtn = $(".invitationResponseBtn");
+                    inviteResponseBtn.not(btn).remove();
+                    inviteResponseBtn.replaceWith(data);
+                }
+            });
+
+        });
+        // utils.invitationResponseBtn();
+    },
+    checkSession: function() {
+        var isLogin = (window.location.pathname === '/') || (window.location.pathname.indexOf('auth') > 0);
+        var isRegister = (window.location.pathname.indexOf('register') > 0);
+        var isForgottenEmail = (window.location.pathname.indexOf('password/email') > 0);
+        var isForgottenEmailReset = (window.location.pathname.indexOf('password/reset') > 0);
+        if (!isLogin && !isRegister && !isForgottenEmail && !isForgottenEmailReset) {
+            $.ajax({
+                method: "GET",
+                url: "/ajax/checkSession"
+            }).done(function(data) {
+                if (String(data) === '0') {
+                    window.location = '/'; // Not authorized user. Browser Back button used.
+                }
+            });
+        }
+    },
+    confirmLeaveUnsavedChanges: function() {
+        $_isFormBeingSubmitted = false;
+        window.onbeforeunload = function(e) {
+            e = e || window.event;
+            if ($_isDirty && !$_isFormBeingSubmitted) {
+                // For IE and Firefox
+                if (e) {
+                    e.returnValue = i18next.t('Sigurni_li_ste_che_zhelaete_da_napusnete_stranitsata?');
+                }
+                // For Safari
+                return i18next.t('Sigurni_li_ste_che_zhelaete_da_napusnete_stranitsata?');
+            }
+        };
+        window.onunload = function() {
+            $_isDirty = false;
+            $_isFormBeingSubmitted = false;
+        };
+
+        // Dirty check if form is being submitted.
+        $(document).submit(function() {
+            $_isFormBeingSubmitted = true;
+        });
+    },
+    listenForPageChanges: function() {
+        // Visit all input elements and check for dirtiness.
+        // TODO: compare to default value - http://stackoverflow.com/questions/155739/detecting-unsaved-changes
+        $('.checkIfDirty :input').not('.datepicker,.timepicker').change(function() {
+            $_isDirty = true;
+        });
+    },
+    getStartOfTheYear: function () {
+        var now = new Date();
+        var year = ((now.getMonth() + 1) >= 9) ? now.getFullYear() : now.getFullYear() - 1;
+        var startYear = $('#startYear').val();
+        if (startYear) {
+            year = parseInt(startYear);
+        }
+        return new Date(year + '-09-01');
+    },
+    getEndOfTheYear: function () {
+        var now = new Date();
+        var year = ((now.getMonth() + 1) >= 9) ? now.getFullYear() + 1 : now.getFullYear();
+        var startYear = $('#startYear').val();
+        if (startYear) {
+            year = parseInt(startYear) + 1;
+        }
+        return new Date(year + '-08-31');
+    },
+    dispatchCloseMessageRequest: function(msgCode) {
+        $.ajax({
+            method: "POST",
+            url: "/ajax/closeMessage",
+            data: {'msg_code': msgCode}
+        });
+    },
+    closeInstructionListener: function(){
+        $('.close-instruction').die('click').live('click', function() {
+            utils.dispatchCloseMessageRequest($(this).data('msgcode'));
+        });
+    },
+    /**
+     * Checks if the given DragEvent has a file.
+     *
+     * @param {DragEvent} event
+     * @returns {boolean}
+     */
+    containsFiles: function (event) {
+        if (event.dataTransfer.types) {
+            for (var i = 0; i < event.dataTransfer.types.length; i++) {
+                if (event.dataTransfer.types[i] === 'Files') {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    },
+    dragEventsDidInitialized: false,
+    handleDragAndDropEvents: function () {
+        if (utils.dragEventsDidInitialized) {
+            return; // Already initialized. Do nothing.
+        }
+
+        utils.dragEventsDidInitialized = true;
+
+        $(window).on('dragenter', function (e) {
+            if (!utils.containsFiles(e.originalEvent)) { // don't show dropzone if the user is not dragging file/s
+                return;
+            }
+
+            // In order to not confuse the user we want to add `drag-hover` class to the `.drag-hover-target` that is not
+            // covered by anything. For example if there is a popup opened, dropzone underneath must not be activated.
+
+            // STEP 1: By default use the first found `.file-upload-zone`.
+            var fileUploadZones = document.querySelectorAll('.file-upload-zone');
+            var fileUploadZone = fileUploadZones[0];
+
+            // STEP 2: Loop through all `.file-upload-zone` and check if there is something on top of them.
+            for (var i = 0; i < fileUploadZones.length; i++) {
+                var currentEl = fileUploadZones[i];
+                var rect = currentEl.getBoundingClientRect(); // returns coordinates of the current element;
+                var x = rect.x || rect.top; // IE 9-10 don't give us `x` property so we use `top` property
+                var y = rect.y || rect.left; // IE 9-10 don't give us `y` property so we use `left` property
+                var topElement = document.elementFromPoint(x, y); // this gives us the top element on these coordinates
+
+                // since Nodes are objects we can compare them by reference and check if they are the same.
+                if (currentEl === topElement) {
+                    // STEP 3: In case they are same it means that the current element is not covered by anything.
+                    fileUploadZone = topElement;
+                    break;
+                }
+            }
+
+            // STEP 4: Add `drag-hover` class to the closest target.
+            $(fileUploadZone).closest('.drag-hover-target').addClass('drag-hover');
+        });
+
+        $(window).on('dragleave', function (e) {
+            if (e.originalEvent.clientX <= 0 || e.originalEvent.clientY <= 0) {
+                $('.drag-hover-target').removeClass('drag-hover');
+            }
+        });
+
+        $(window).on('dragover', function (e) {
+            if (!utils.containsFiles(e.originalEvent)) { // don't prevent dropping if the user is not dragging file/s
+                return;
+            }
+
+            e.preventDefault();
+        });
+
+        $(window).on('drop', function (e) {
+            if (!utils.containsFiles(e.originalEvent)) { // don't prevent dropping if the user is not dragging file/s
+                return;
+            }
+
+            $('.drag-hover-target').removeClass('drag-hover');
+            e.preventDefault();
+        });
+    },
+    handleUploadFiles: function () {
+
+        if (!('Dropzone' in window)) {
+            return;
+        }
+
+        Dropzone.autoDiscover = false;
+
+        var fileIdsArr = [];
+        var fileIdsForRemoveArr = [];
+        var elementsToInitialize = document.querySelectorAll('.file-upload-zone');
+        var currentFiles = $('.current-files');
+
+        for (var i = 0; i < elementsToInitialize.length; i++) {
+            var item = elementsToInitialize[i];
+            var $item = $(item);
+            var previewsContainer = $(item).parent().find('.fileField')[0];
+
+            // Make sure that dropzone is not initialized.
+            if (item.dropzone) {
+                continue;
+            }
+
+            // Call it here so we can be sure that there is at least one `.file-upload-zone` that is not initialized yet.
+            // On multiple calls it will attach them only once.
+            utils.handleDragAndDropEvents();
+
+            var fileMode = $item.data('file-mode');
+
+            if (!fileMode) {
+                fileMode = 'messages';
+            }
+
+            // handle custom submit button enable-disable while file upload
+            if ($item.data('custom-submit-button')) {
+                var submitBtn = $($item.data('custom-submit-button'));
+            } else {
+                var submitBtn = $item.closest('.drag-hover-target').find('button[type=submit]');
+            }
+
+            var myDropzone = new Dropzone(item, {
+                previewsContainer: previewsContainer,
+                url: '/ajax/uploadFile',
+                paramName: 'files',
+                headers: {
+                    'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+                },
+                params: {
+                    mode: fileMode
+                },
+                sending: function (file, response) {
+                    utils.checkForSubmitButtonAndDisableIt(submitBtn);
+                },
+                queuecomplete: function (file, response) {
+                    utils.checkForSubmitButtonAndEnableIt(submitBtn);
+                },
+                successmultiple: function (file, response) {
+                    fileIdsArr.push(response[0]);
+                    $(this.element).parent().find('input.dropzone__file-ids').val(fileIdsArr);
+                },
+                error: function (file, response, xhr) {
+                    utils.checkForSubmitButtonAndEnableIt(submitBtn);
+                    utils.showToastrMessage(response.message || response, 'warning')
+                    this.removeFile(file);
+                },
+                canceled: function (file, response) {
+                    utils.checkForSubmitButtonAndEnableIt(submitBtn);
+                },
+                init:function () {
+                    if (currentFiles.length !== 0) {
+                        var mockFile = [];
+                        currentFiles.each(function () {
+                            var element = {name: $(this).val(), id:$(this).data('fileid')};
+                            mockFile.push(element);
+                        });
+                        for (var i = 0; i < mockFile.length; i++) {
+                            this.options.addedfile.call(this, mockFile[i]);
+                            mockFile[i].previewElement.classList.add('dz-complete', 'hide-size');
+                        }
+                    }
+                },
+                clickable: $item.closest('.drag-hover-target').find('.btn-file-upload')[0],
+                uploadMultiple: true,
+                addRemoveLinks: true,
+                maxFilesize: 256,
+                dictDefaultMessage: i18next.t('Postavete_izbranite_ot_vas_snimki_tuk'),
+                dictResponseError: i18next.t('Greshka_pri_kachvaneto_na_fayl'),
+                dictRemoveFile: i18next.t('Premahvane_na_fayl'),
+                dictInvalidFileType: i18next.t('Izbraniyat_fayl_e_s_nepozvolen_format'),
+                dictCancelUpload: i18next.t('Spri_kachvaneto'),
+                acceptedFiles: ACCEPTED_FILE_EXTENSIONS,
+                parallelUploads: 1,
+                autoProcessQueue: true
+            });
+
+            myDropzone.on('addedfile', function () {
+                $('.dropzone').show();
+                $('.drag-hover-target').removeClass('drag-hover');
+            });
+
+            myDropzone.on('removedfile', function (file) {
+                const signalModal = document.getElementById('signalModal');
+                const isSupportSignalAttachment = signalModal && signalModal.style.display === 'block';
+
+                if (file.status === 'success') {
+                    // Erase the id of the removed file from 'dropzone__file-ids'
+                    let removedFileIdText = file.xhr.response;
+                    let removedFileId = removedFileIdText ? parseInt(removedFileIdText.substring(1, removedFileIdText.length-1)) : null;
+                    if(removedFileId){
+                        let index = fileIdsArr.indexOf(removedFileId);
+                        if (index !== -1) {
+                            fileIdsArr.splice(index, 1);
+                        }
+                        $(this.element).parent().find('input.dropzone__file-ids').val(fileIdsArr);
+                    }
+                    // Send AJAX for removing the file from the backend as well.
+                    $.ajax({
+                        url: '/ajax/removeFile',
+                        type: 'POST',
+                        data: {
+                            'fileIdForRemove': file.xhr.response,
+                            'isSupportSignalAttachment': isSupportSignalAttachment
+                        }
+                    });
+                } else if (file.status === undefined) {
+                    fileIdsForRemoveArr.push(file.id);
+                    $('#fileIdsForRemove').val(fileIdsForRemoveArr);
+                }
+
+                if ($('.dz-preview').length === 0) {
+                    $('.dropzone').hide();
+                }
+            });
+
+            myDropzone.resetFiles = function () {
+                $(this.previewsContainer).find('.dz-preview').remove();
+                fileIdsArr = [];
+            };
+        }
+    },
+    checkForSubmitButtonAndDisableIt: function (button) {
+        if (!button.hasClass('disabled') && button.length > 0) {
+            button.addClass('disabled');
+        }
+    },
+    checkForSubmitButtonAndEnableIt: function (button) {
+        if (button.length > 0) {
+            button.removeClass('disabled');
+        }
+    },
+    /**
+     * Get text length without new lines (\n).
+     * @param {string} text
+     * @returns {number}
+     */
+    getTextLength: function (text) {
+        if (!text || typeof text !== 'string') {
+            return 0;
+        }
+
+        return text.replace(/\n/g, '').length;
+    },
+    /**
+     * Returns selected text's length.
+     * @returns {number}
+     */
+    getSelectionLength: function () {
+        var selectedText = window.getSelection().toString();
+
+        return utils.getTextLength(selectedText);
+    },
+    /**
+     * Return optimized node list using given `nodeList`.
+     * @param {Node[]} nodeList
+     */
+    optimizeNodeList: function(nodeList) {
+        var optimizedNodeList = [];
+        var prevNode = null;
+
+        // STEP 1: Go through all nodes and check if there is more then one same styled tags.
+        for (var i = 0; i < nodeList.length; i++) {
+            // Skip comments because in Firefox you can get strange strings out of them.
+            if (nodeList[i].nodeType === Node.COMMENT_NODE) {
+                continue;
+            }
+
+            var currentNode = nodeList[i].cloneNode(true); // deep clone so we don't mess with the original Node from nodeList
+            currentNode.innerHTML = ''; // this allow us to use Node.isEqualNode()
+
+            var areSimilarNodes = prevNode && prevNode.isEqualNode(currentNode);
+            var isAggregatableNode = currentNode.nodeName === 'SPAN' || currentNode.nodeName === 'B';
+
+            // CASE 1: if currentNode is similar to the previous Node -> concat their contents.
+            if (areSimilarNodes && isAggregatableNode) {
+                var currentOptimizedNodeIndex = optimizedNodeList.length > 0 ? optimizedNodeList.length - 1 : 0;
+                var currentOptimizedNode = optimizedNodeList[currentOptimizedNodeIndex];
+
+                // CASE 1: If the current node has child -> recursively optimizeNodeList until reaches Node without children.
+                if (nodeList[i].hasChildNodes()) {
+                    currentOptimizedNode.innerHTML += utils.convertNodeListToHtml(utils.optimizeNodeList(nodeList[i].childNodes));
+                    // re-optimize in case aggregated optimizedNodeList still has similar Nodes not aggregated.
+                    currentOptimizedNode.innerHTML = utils.convertNodeListToHtml(utils.optimizeNodeList(currentOptimizedNode.childNodes));
+                }
+                // CASE 2: Otherwise use aggregate current textContent to previous similar Node.
+                else {
+                    currentOptimizedNode.innerText += nodeList[i].textContent;
+                }
+            }
+            // CASE 2: Otherwise optimize and save the currentNode for next iteration
+            else {
+                prevNode = currentNode;
+                var optimizedNode = nodeList[i].cloneNode(true);
+
+                var shouldSkipCurrentNode =
+                    optimizedNode.nodeName === 'O:P' ||
+                    (optimizedNode.nodeName === 'A' &&
+                    optimizedNode.href === '')
+
+                if (optimizedNode.hasChildNodes()) {
+                    var childNodes = utils.optimizeNodeList(optimizedNode.childNodes, shouldSkipCurrentNode);
+
+                    if (shouldSkipCurrentNode) {
+                      optimizedNodeList = optimizedNodeList.concat(childNodes);
+                      continue
+                    }
+
+                    optimizedNode.innerHTML = utils.convertNodeListToHtml(childNodes);
+                }
+
+                if (shouldSkipCurrentNode) {
+                    continue
+                }
+                
+                optimizedNodeList.push(optimizedNode);
+            }
+        }
+
+        // STEP 2: Get the node list
+        return optimizedNodeList;
+    },
+    /**
+     * Optimizes pasted HTML to the given (as `this`) summernote instance.
+     */
+    optimizePastedHtml: function () {
+        var $editor  = $(this);
+        var editable = $editor.siblings('.note-editor').find('.note-editable');
+        var html     = editable.html();
+        // dont remove style attributes from messaging editor
+        var removeAdditionalStyles = $editor.parent().hasClass('question-summernote-holder');
+
+        utils.loaderShow();
+        // Clear HTML string so utils.optimizeNodeList() can work properly
+        // In case the browser doesn't support lookahead regexp
+        try {
+            html = utils.cleanHtml(html, removeAdditionalStyles);
+        } catch (e) {}
+
+        // Conver HTML string to NodeList
+        var nodeList = $.parseHTML(html);
+        var optimizedNodeList = utils.optimizeNodeList(nodeList);
+        var optimizedHtml = utils.convertNodeListToHtml(optimizedNodeList);
+
+        // Update pasted HTML
+        $editor.summernote('pasteHtml', optimizedHtml);
+        if (removeAdditionalStyles) {
+            editable.find('*').not('math-field').not('div.formula-holder').each(function(index, element) {
+                $(element).cleanAttributes();
+            });
+        }
+
+        utils.loaderHide();
+    },
+    cleanHtml: function (html, removeAdditionalStyles) {
+        html = html.replace(new RegExp('(?<=="[^"]*)\\s*\\bmso-(?:&(?:\\#\\d+|\\w+);|[^;"&])+;?\\s*(?=[^"]*")', 'gm'), '');
+        // Remove lang tag attributes
+        html = html.replace(new RegExp('(?<=<\\w*)\\slang="\\w*"', 'gm'), '');
+        // Remove new lines
+        html = html.replace(new RegExp('\\r?\\n|\\r', 'gm'), ' ');
+        // Remove semicolons from last style of a tag
+        html = html.replace(new RegExp('(?<!")(?<=style=".*);"', 'gm'), '"');
+
+        if (removeAdditionalStyles) {
+            html = html.replace(/data:image.*/gi, '');
+            html = html.replace(/<\\?\?xml[^>]*>/gi, '');
+            html = html.replace(/<o:p>\s*<\/o:p>/gi, '');
+            html = html.replace(/<o:p>.*?<\/o:p>/gi, '');
+            html = html.replace(/<!--(.*?)-->/gmi, '');
+            html = html.replace(/\s*tab-stops:[^;"]*;?/gi, "");
+            html = html.replace(/\s*tab-stops:[^"]*/gi, "");
+            html = html.replace(/<!.*.-->|(<[aA-zZ].*.+\/>)/gmi, '');
+            // Remove lang tag attributes
+            html = html.replace(/<(\w[^>]*) lang=([^ |>]*)([^>]*)/gi, "<$1$3");
+            html = html.replace(new RegExp('(?<=<\\w*)\\slang="\\w*"', 'gmi'), '');
+            // Remove mso-styles from Microsoft Office's clipboard
+            html = html.replace(/\s*mso-[^:]+:[^;"]+;?/gi, '');
+            html = html.replace(new RegExp('(?<=="[^"]*)\\s*\\bmso-(?:&(?:#\\d+|\\w+);|[^;"&])+;?\\s*(?=[^"]*")', 'gmi'), '');
+        }
+
+        return html;
+    },
+    /**
+     * Convert the given node list to HTML string
+     * @param {Node[]} nodeList
+     */
+    convertNodeListToHtml: function(nodeList) {
+        return nodeList.reduce(function (accumulatorText, currNode) {
+          return accumulatorText + (currNode.outerHTML || currNode.nodeValue);
+        }, '');
+    },
+    handleSummernote: function ($summernote, options, shouldOptimize) {
+        if (!jQuery.summernote) {
+            return;
+        }
+
+        if (shouldOptimize === undefined) {
+            shouldOptimize = true;
+        }
+
+        if (!$summernote) {
+            $summernote = $('.summernote-holder .summernote');
+        }
+
+        if (!options) {
+            options = {};
+        }
+
+        var maxNumSymbols = 15000;
+        $summernote.summernote({
+            lang: window.LOCALE,
+            minHeight: options.minHeight ? options.minHeight : 190,
+            maxHeight: options.maxHeight,
+            dialogsFade: true,
+            dialogsInBody: true,
+            disableDragAndDrop: true,
+            placeholder: true,
+            toolbar: options.toolbar ? options.toolbar : ([
+                'style', 'color', 'bold', 'italic', 'underline', 'clear',
+                'ul', 'ol', 'outdent', 'indent', 'link', 'table'
+            ]),
+            styleTags: [
+                {title: i18next.t('Normalen_tekst'), tag: 'p', value: 'p'},
+                {title: i18next.t('Zaglavie_$number', {'number': 1}), tag: 'h1', value: 'h1'},
+                {title: i18next.t('Zaglavie_$number', {'number': 2}), tag: 'h2', value: 'h2'},
+                {title: i18next.t('Zaglavie_$number', {'number': 3}), tag: 'h3', value: 'h3'},
+                {title: i18next.t('Zaglavie_$number', {'number': 4}), tag: 'h4', value: 'h4'},
+                {title: i18next.t('Zaglavie_$number', {'number': 5}), tag: 'h5', value: 'h5'},
+                {title: i18next.t('Zaglavie_$number', {'number': 6}), tag: 'h6', value: 'h6'},
+            ],
+            callbacks: {
+                onInit: function (e) {
+                    var $summernoteHolder = $(this).parent();
+                    maxNumSymbols = $summernoteHolder.find('.max-num-symbols').val();
+                    $summernoteHolder.find('.note-statusbar').remove();
+
+                    var $formatToggleButton = e.note.closest('.drag-hover-target').find('.format-message-text');
+
+                    $formatToggleButton.off('click').on('click', function () {
+                        e.toolbar.stop().slideToggle();
+                    });
+
+                    e.editingArea.find('.note-placeholder').html(this.placeholder);
+
+                    var html = $(this).val();
+                    // Convert regular text into HTML code.
+                    if(html.indexOf("</") === -1){
+                        html = '<p>'+html+'</p>';
+                    }
+                    var t = $(html).text();
+                    $(this).parent().find('.count-remaining').html(t.length);
+                },
+                onKeydown: function (e) {
+                    var currentTextLength = $(e.currentTarget).text().length;
+
+                    // CASE 1: Maximum limit of symbols IS NOT exceeded -> do nothing.
+                    if (currentTextLength < maxNumSymbols) {
+                        return;
+                    }
+
+                    // CASE 2: Maximum limit of symbols IS exceeded
+                    //     -> Before preventing typing and showing error message make sure that user is actually typing
+                    //        something rather than pressing for example arrow keys.
+                    var valid =
+                        (e.keyCode > 47 && e.keyCode < 58) || // number keys
+                        e.keyCode === 32 || e.keyCode === 13 || // space bar & return key(s) (if you want to allow carriage returns)
+                        (e.keyCode > 64 && e.keyCode < 91) || // letter keys
+                        (e.keyCode > 95 && e.keyCode < 112) || // numpad keys
+                        (e.keyCode > 185 && e.keyCode < 193) || // ;=,-./` (in order)
+                        (e.keyCode > 218 && e.keyCode < 223);   // [\]' (in order)
+
+                    if (valid && !e.ctrlKey) {
+                        e.preventDefault();
+                        utils.showToastrMessage(i18next.t('Maksimalniyat_broy_simvoli_e_nadvishen'), 'error');
+                    }
+                },
+                // Update remaining symbol counter on keyup event.
+                onKeyup: function (e) {
+                    var t = $(e.currentTarget).text();
+
+                    $(this).parent().find('.count-remaining').html(t.length);
+                },
+                onPaste: function (e) {
+                    // STEP 1: Calculate expected length of the text after pasting the text from clipboard.
+                    var currentTextLength = $(e.currentTarget).text().length;
+                    var clipboardText = (e.originalEvent.clipboardData || window.clipboardData).getData('text/plain');
+                    var clipboardTextLength = utils.getTextLength(clipboardText);
+                    var selectionLength = utils.getSelectionLength();
+                    var expectedLength = (currentTextLength - selectionLength) + clipboardTextLength;
+
+                    // STEP 2: Update remaining symbol counter.
+                    $(this).parent().find('.count-remaining').html(expectedLength);
+
+                    // STEP 3: Check if expected length exceeds.
+                    // CASE 1: Maximum limit of symbols IS NOT exceeded -> try to optimize the pasted HTML.
+                    if (expectedLength < maxNumSymbols) {
+                        if (shouldOptimize) {
+                            setTimeout(utils.optimizePastedHtml.bind(this), 0);
+                        }
+
+                        return;
+                    }
+
+                    // CASE 2: Maximum limit of symbols IS exceeded -> prevent default pasting.
+                    e.preventDefault();
+
+                    // STEP 4: Remove exceeding symbols from clipboard text,
+                    var allowedClipboardLength = (maxNumSymbols - currentTextLength) + selectionLength;
+                    var shortenedClipboardText = clipboardText.trim().substring(0, allowedClipboardLength);
+
+                    // STEP 5: Insert it to the editor.
+                    document.execCommand('insertHTML', false, shortenedClipboardText);
+                    // STEP 6: Show a warning that the pasted text was shortened.
+                    utils.showToastrMessage(i18next.t('Postaveniyat_tekst_e_sakraten_poradi_nadvishavane_na_maksimalniya_broy_simvoli'), 'warning', null, 4000);
+                },
+                onImageUpload: function (data) {
+                    data.pop();
+                }
+            }
+        });
+    },
+    initSignalModal: function() {
+        $('#giveSignalId').live('click', function() {
+            $('#header_signal_bar').removeClass('open');
+            $('#signalModal').modal();
+            utils.loaderShow();
+            utils.handleSummernote();
+            utils.handleUploadFiles();
+            $('textarea[name="signal_modal_text[]"]').summernote('focus');
+            utils.loaderHide();
+        });
+    },
+    saveSignalFromModal: function() {
+        $('#saveSignalModalBtn').live('click', function() {
+            var $signalText = $('textarea[name="signal_modal_text[]"]');
+            var $uplFiles = $('#signalModal input[name="uplFilesIds[]"]');
+            var signalBtn = $(this);
+            var signalVal = $signalText.val();
+
+            if (signalVal.length){
+                var requestParams = {
+                    'description': signalVal,
+                    'uplFilesIds': $uplFiles.val(),
+                    'base64data': $('#img_val_id').val(),
+                    'userAgent' : navigator.userAgent,
+                    'screenResolution' : screen.width + "x" + screen.height
+                };
+                $.ajax({
+                    method: "POST",
+                    url:'/ajax/support/tickets',
+                    data: requestParams,
+                    dataType: "html"
+                })
+                    .done(function(data) {
+                        if(data){
+                            var summernoteContext = $signalText.data('summernote');
+                            $signalText.summernote('reset');
+                            summernoteContext.triggerEvent('init', summernoteContext.layoutInfo);
+                            $uplFiles.val('');
+                            $('#signalModal .file-upload-zone')[0].dropzone.resetFiles();
+                            $('#sendSignalErrMsg').hide();
+                            signalBtn.prop("disabled", true);
+                            $('#signalModal').modal('hide');
+                            utils.showToastrMessage(i18next.t('Blagodarim_vi_za_obratnata_vrazka'));
+                            // If the user is on the INDEX page of tickets, then refresh the page after the AJAX call.
+                            if(window.location.href.indexOf("/support/tickets") > -1){
+                                // Reload the page after a 1 second delay: this gives us time to display an info message
+                                setTimeout(function(){ window.location.reload(); }, 1000);
+                            }
+                        }
+                    })
+                    .fail(function() {
+                        signalBtn.prop("disabled", false);
+                        $('#sendSignalErrMsg').text(i18next.t('Neuspeshno_izpraten_signal')).show();
+                    });
+            } else {
+                $('#sendSignalErrMsg').text(i18next.t('Saobshtenieto_e_zadalzhitelno')).show();
+            }
+        });
+    },
+    attachShowPasswordHandler: function(){
+        $('.showPass').click(function() {
+            var passInputId = String($(this).data('for'));
+            if(passInputId){
+                var passInput = document.getElementById(passInputId);
+                passInput.type = (passInput.type === 'password') ? 'text' : 'password';
+            }
+        });
+    },
+    handlePastYearClick: function(){
+        $('#singlePastYear').click(function() {
+            utils.showToastrMessage(i18next.t('Vizhdate_danni_za_otminala_godina'), 'warning');
+        });
+    },
+    initAddRemoveRowHandlers: function(reinitializeCallback, newRowUpdate, deleteHandler, deleteLastHandler){
+        $('.btnAddFirstRow').off().on('click', function() {
+            var $rowBoxes = $('.rowBox');
+    
+            if ($rowBoxes.length == 1) {
+                $(this).addClass('hidden');
+                $($rowBoxes[0]).removeClass('hidden');
+                $($rowBoxes[0]).find('input[name="deleted[]"]').val('0');
+            }
+        });
+
+        // Attach ADD ROW handler.
+        $(".btnAddRow").off().on('click', function(){
+            var rowBox = $(this).closest('.rowBox');
+            // Copy last row.
+            var clone = rowBox.clone();
+            // Clean hidden inputs, which values do not need to be copied.
+            clone.find('.forget-me').val('');
+
+            // Enable all inputs, that are disabled for edit
+            clone.find('.enable-me').removeClass('disabled');
+
+            // Change name, remove id and new_phone from all inputs except first, to enable phone validation
+            clone.find('.multiplePhones')
+                .attr('name','phones[]')
+                .removeAttr('id');
+            clone.find('.newMultiplePhones').remove();
+
+            // Update the new row => Delete dynamic objects, which needs to be re-initialized.
+            var select2 = clone.find('.select2-container');
+            if(select2.length > 0){
+                select2.remove();
+            }
+
+            // Update the new row, if needed.
+            if(newRowUpdate !== undefined && newRowUpdate !== null){
+                clone = newRowUpdate(clone);
+            }
+
+            // Render the new row.
+            rowBox.after(clone);
+
+            // Reinitialize handlers.
+            // A) button handlers
+            utils.initAddRemoveRowHandlers(reinitializeCallback, newRowUpdate, deleteHandler, deleteLastHandler);
+            // B) select2 component
+            if(select2.length > 0){
+                if ($().select2) {
+                    $('.select2me').select2({
+                        language: 'select2/i18n/' + window.LOCALE,
+                        width: '100%'
+                    });
+                }
+            }
+            // C) additional handlers
+            if(reinitializeCallback !== undefined && reinitializeCallback !== null){
+                var callbacksArr = typeof reinitializeCallback == 'function' 
+                    ? [reinitializeCallback] 
+                    : reinitializeCallback;
+                $.each(callbacksArr, function(i, reinitializeCallbackMethod){
+                    reinitializeCallbackMethod(clone);
+                });
+            }
+
+            // Show/hide add and remove buttons within current form.
+            var formGroup = rowBox.closest('.form-group');
+            var form = formGroup.length < 1 ? rowBox.closest('.tab-pane') : formGroup;
+            form.find(".btnAddRow").not(':last').addClass('hide');
+        });
+
+        // Attach DELETE ROW handler.
+        $(".btnDeleteRow").off().on('click', function(){
+            var rowBox = $(this).closest('.rowBox');
+            var formGroup = rowBox.closest('.form-group');
+            var form = formGroup.length < 1 ? rowBox.closest('.tab-pane') : formGroup;
+            // Delete this row, if it is NOT the only row available.
+            if(form.find('.rowBox').length > 1){
+                // Execute delete callback.
+                if(deleteHandler !== undefined && deleteHandler !== null) {
+                    deleteHandler(rowBox);
+                }
+                // Delete row.
+                rowBox.remove();
+            } else {
+                if (deleteLastHandler !== undefined && deleteLastHandler !== null) {
+                    deleteLastHandler(rowBox);
+                }
+            }
+            // Show/hide add and remove buttons within current form.
+            form.find(".btnDeleteRow").removeClass('hide');
+            form.find(".btnAddRow").removeClass('hide');
+            form.find(".btnAddRow").not(':last').addClass('hide');
+        });
+
+        // Show all REMOVE buttons and hide all-but-last ADD buttons in current form.
+        $('.form-group').each(function(){
+            $(this).find(".btnDeleteRow").removeClass('hide');
+            $(this).find(".btnAddRow").removeClass('hide');
+            $(this).find(".btnAddRow").not(':last').addClass('hide');
+        });
+
+        // $('.tab-pane').each(function(){
+        //     $(this).find(".btnDeleteRow").removeClass('hide');
+        //     $(this).find(".btnAddRow").removeClass('hide');
+        //     $(this).find(".btnAddRow").not(':last').addClass('hide');
+        // });
+    },
+    attachShowPopupOnInfoClick: function(){
+        // Show info tooltip.
+        var infoBoxLink = $(".infoBox a");
+        if(infoBoxLink.length !== 0){
+            infoBoxLink.off().on('click', function(){
+                var popup = $(this).closest(".infoBox").find(".popupText");
+                if(popup.length > 0){
+                    popup.toggleClass('show');
+                    // Hide all popups, but current one (in case other popups were already displayed)
+                    $('.popupText').not(popup).removeClass('show');
+                }
+            });
+        }
+    },
+    attachHidePopupOnOutsideClick: function(){
+        // Hide popup on outside click. Current method should be called ONLY ONCE.
+        $("body").click(function(ev) {
+            if (!$(ev.target).is('.popupText, .popupTextWrapper, .infoBox a, a>.fas')) {
+                $('.popupText').removeClass('show'); // Hide all popups.
+            }
+        });
+    },
+    max: function(array, field){
+        var max = -9999999;
+        for(var i=0; i<array.length; i++){
+            // CASE 1: directly compare values.
+            if(field === undefined){
+                max = Math.max(max, parseInt(array[i]));
+            }
+            // CASE 2: fetch a field from current object and compare its value.
+            else {
+                max = Math.max(max, parseInt(array[i][field]));
+            }
+        }
+        return max;
+    },
+    portletTitleStickFunction: function() {
+        if ($('.sticky').length){
+            $('.portlet-title.sticky').stick_in_parent({
+                offset_top: $(window).width() > 991 ? 50 : 0,
+                bottoming: false
+            });
+        }
+    },
+    startDateForDatePickers: function () {
+        // CASE 1: lock date has been provided, then use it.
+        var lockDate = $('#lock_date_field').val();
+        if (lockDate !== undefined && lockDate !== '') { //Lock diary function is active
+            return new Date(lockDate);
+        }
+
+        // CASE 2: start date has been explicitly provided, then use it.
+        var startDateTxt = $('#start_date_field').val();
+        if (startDateTxt !== undefined && startDateTxt !== '') {
+            return new Date(startDateTxt);
+        }
+
+        // CASE 3: get start of the year by identifying school year by current date.
+        return utils.getStartOfTheYear();
+    },
+    endDateForDatePickers: function () {
+        // CASE 1: end date has been explicitly provided, then use it.
+        var endDateTxt = $('#end_date_field').val();
+        if (endDateTxt !== undefined && endDateTxt !== '') {
+            return new Date(endDateTxt);
+        }
+
+        // CASE 2: current date.
+        return new Date();
+    },
+    stringToDate: function (_date,_format,_delimiter)
+    {
+        if(_date === undefined || _date === null){
+            return;
+        }
+        var formatLowerCase=_format.toLowerCase();
+        var formatItems=formatLowerCase.split(_delimiter);
+        var dateItems=_date.split(_delimiter);
+        var monthIndex=formatItems.indexOf("mm");
+        var dayIndex=formatItems.indexOf("dd");
+        var yearIndex=formatItems.indexOf("yyyy");
+        var month=parseInt(dateItems[monthIndex]);
+        month-=1;
+        return new Date(dateItems[yearIndex],month,dateItems[dayIndex]);
+    },
+    isInArray: function(value, array) {
+        return array.indexOf(value) > -1;
+    },
+    invokePasswordValidationOnUsernameChange: function () {
+        $(document).ready( function () {
+            var username = $('#username');
+            if(!username.length) {
+                username = $('#usernameInput');
+            }
+            if(username.length) {
+                username.change(function () {
+                        var password = $('#password');
+                        if(password.length) {
+                            password.valid();
+                        }
+                        var newPassword = $('#new_password');
+                        if(newPassword.length) {
+                            newPassword.valid();
+                        }
+                    }
+                )}
+        })
+    },
+    trimSpacesOnChange: function () {
+        var objectsForTrimming = ["#username", "#password", "#firstNameInput", "#lastNameInput", "#emailInput",
+            "#first_name", "#last_name", "#email", "#profileInputEmail_change", "#usernameInput", "#new_password",
+            "#new_password_confirmation"];
+        for (var i = 0, len = objectsForTrimming.length; i < len; i++) {
+            var selector = $(objectsForTrimming[i]);
+            if(selector.length) {
+                selector.on("change focusout", function () {
+                    var value = $(this).val().trim();
+                    $(this).val(value);
+                })
+            }
+        }
+    },
+    extendDateObject: function(){
+        Date.prototype.isValid = function () {
+            // An invalid date object returns NaN for getTime() and NaN is the only
+            // object not strictly equal to itself.
+            return this.getTime() === this.getTime();
+        };
+    },
+    debounce: function(callback){
+        return $.debounce(function(e) {
+            // CASE 1: Skip next keys - Shift, Ctrl, Alt, ESC, Caps Lock, Tab
+            if(e.which === 16 || e.which === 17 || e.which === 18 || e.which === 27 || e.which === 20 || e.which === 9){
+                return;
+            }
+            // CASE 2: redraw
+            callback();
+        }, 300);
+    },
+    onPageLoadShowToastrSessionMessage: function(){
+        var msgBox = $('.alert.show-toastr');
+        if(msgBox[0]) {
+            var text = msgBox[0].textContent;
+        }
+
+        // Sanity check. If text is already visible, then no need of toastr.
+        if(msgBox.is(":visible") || text === undefined || text === ''){
+            return;
+        }
+
+        // Sanity check - if the toastr library is not loaded, then show the error message box.
+        if (typeof toastr === 'undefined'){
+            msgBox.show();
+            msgBox.removeClass('hide');
+            return;
+        }
+
+        // Trim text and show it in the toastr.
+        text = text.trim();
+        if(msgBox.hasClass('alert-danger')){
+            utils.showToastrMessage(text, 'error', null, 4000);
+        } else{
+            utils.showToastrMessage(text, 'success', null, 4000);
+        }
+    },
+    handleVerifyProfilePicBtns: function() {
+        $('.verifyPendingPic').click(function() {
+            var value = $(this).data('verifyid');
+            var form = $(this).closest('.verifyPendingPicFormBox').find('.verifyPendingPicForm');
+            form.find('#verify_pending_pic_status').val(value);
+            var confirmText = '';
+            if (String(value) === '2') {
+                confirmText = i18next.t('Sigurni_li_ste_che_zhelaete_da_odobrite_tazi_snimka?');
+            } else {
+                confirmText = i18next.t('Sigurni_li_ste_che_zhelaete_da_premahnete_tazi_snimka?');
+            }
+            if (confirm(confirmText)) {
+                form.submit();
+            }
+            return false;
+        })
+    },
+    getParameterFromURL: function () {
+        var key = false, res = {}, itm = null;
+        // get the query string without the ?
+        var qs = location.search.substring(1);
+        // check for the key as an argument
+        if (arguments.length > 0 && arguments[0].length > 1)
+            key = arguments[0];
+        // make a regex pattern to grab key/value
+        var pattern = /([^&=]+)=([^&]*)/g;
+        // loop the items in the query string, either
+        // find a match to the argument, or build an object
+        // with key/value pairs
+        while (itm = pattern.exec(qs)) {
+            if (key !== false && decodeURIComponent(itm[1]) === key)
+                return decodeURIComponent(itm[2]);
+            else if (key === false)
+                res[decodeURIComponent(itm[1])] = decodeURIComponent(itm[2]);
+        }
+
+        return key === false ? res : null;
+    },
+    arrayFilterUnique: function (array, removeEmptyElements) {
+        return array.filter( function (value, index, self) {
+            var keep = self.indexOf(value) === index;
+            if(removeEmptyElements){
+                keep = keep && value !== '' && value !== 'undefined' && value !== null;
+            }
+            return keep;
+        });
+    },
+    convertStringToArray: function(string){
+        return (string === '' || string === 'undefined' || string === null) ? [] : string.split(',');
+    },
+    generateUniqueId: function () {
+        // Math.random should be unique because of its seeding algorithm.
+        // Convert it to base 36 (numbers + letters), and grab the first 9 characters
+        // after the decimal.
+        return Math.random().toString(36).substr(2, 9);
+    },
+    addMinutes: function(time, min) {
+        var partsOfTime = time.split(':');
+        var sumOfMinutes = (parseInt(partsOfTime[1]) + parseInt(min));
+        var newHour = parseInt(partsOfTime[0]) + Math.floor(sumOfMinutes / 60);
+        var newMinutes = sumOfMinutes > 0 ? sumOfMinutes % 60 : (60+sumOfMinutes);
+        // Prepare the strings.
+        if (newHour < 10) {
+            newHour = "0" + newHour;
+        }
+        if (newMinutes < 10) {
+            newMinutes = "0" + newMinutes;
+        }
+        if(newHour == 24){
+            newHour = "00";
+        }
+        return newHour + ":" + newMinutes;
+    },
+    startDatetimeDiaryItemValidationWindow: function(){
+        var currentDate = new Date();
+        var allowedMinutesInput = $('#allowed_minutes_for_update');
+        var allowedMinutes = allowedMinutesInput.length ? allowedMinutesInput.val() : null;
+        allowedMinutes = allowedMinutes ? allowedMinutes : 20; // NB: the time comes from ConfigUtil
+
+        currentDate.setMinutes(currentDate.getMinutes() - allowedMinutes);
+        return currentDate;
+    },
+    initDateOfBirthDatePicker: function() {
+        // Initialize two datetime pickers.
+        var datePickers = $(".datepicker.dateOfBirth");
+        if(datePickers.length){
+            var options = utils.getDefaultDatetimepickerSettings();
+            options['todayHighlight'] = false;
+
+            datePickers.datepicker({
+                startDate: new Date('1920-01-01'),
+                endDate: new Date(),
+                disableTouchKeyboard: true,
+                ignoreReadonly: true,
+                autoclose: true
+            });
+        }
+    },
+
+    isEmpty: function(object){
+        // CASE 1: Scalar value.
+        var isEmpty = (object === null || object === undefined || object === 'undefined' || object === '');
+
+        // CASE 2: If object and this object has attribute named "length"
+        if(!isEmpty && typeof(object) === 'object' && object.hasOwnProperty("length") ){
+            isEmpty = (object.length <= 0);
+
+        }
+        // CASE 3: If array and this array is empty
+        else if(!isEmpty && Array.isArray(object)){
+            isEmpty = (object.length <= 0);
+        }
+        return isEmpty;
+    },
+    diaryTypeCollapseHandler: function(){
+        var index = 0;
+        var navDiarySubToggles = $('.nav-diary-sub-toggle');
+        if (navDiarySubToggles.length && $('.nav-diary-sub-toggle.open').length == 0 && typeof Storage !== 'undefined'){
+            try {
+                index = localStorage.getItem('diary_class_type_collapsed');
+            } catch (e) {
+                return false;
+            }
+            var thatNavDiarySub = navDiarySubToggles.eq(index).length ? navDiarySubToggles.eq(index) : navDiarySubToggles.eq(0);
+            thatNavDiarySub.addClass('open');
+            thatNavDiarySub.find('.arrow').addClass('open');
+            thatNavDiarySub.find('.sub-menu').show();
+        }
+        // $('.page-sidebar-menu').on('click', '.nav-diary-sub-toggle', function () {
+        //     if (typeof Storage !== 'undefined') {
+        //         try {
+        //             localStorage.setItem('diary_class_type_collapsed', $(this).index('.nav-diary-sub-toggle'));
+        //         } catch (e) {
+        //             return false;
+        //         }
+        //     }
+        // });
+    },
+    checkForDecimalTermAnnualGrade: function (gradeNumericValue, isIUCHPP = false) {
+        if ($('#are_decimal_term_annual_grades_forbidden').val() === "1"
+            && !this.isEmpty(gradeNumericValue) && !/^[0-9][0]?[.,]00$/.test(gradeNumericValue) && !isIUCHPP) {
+            utils.showToastrMessage(i18next.t('Greshka_Ne_mozhete_da_vavezhdate_drobna_srochna/godishna_otsenka'), 'error');
+            return true;
+        }
+        return false;
+    },
+    checkForDecimalRegularGrade: function (gradeNumericValue) {
+        if ($('#are_decimal_regular_grades_forbidden').val() === "1"
+            && !this.isEmpty(gradeNumericValue) && !/^[0-9][0]?[.,]00$/.test(gradeNumericValue)) {
+            utils.showToastrMessage(i18next.t('Greshka_Ne_mozhete_da_vavezhdate_drobna_tekushta_otsenka'), 'error');
+            return true;
+        }
+        return false;
+    },
+
+    initOrderDates: function () {
+        el = $('.order_datepicker');
+
+        if(el.length > 0) {
+            el.datepicker({
+              startDate: new Date('1920-01-01'),
+              disableTouchKeyboard: true,
+              ignoreReadonly: true,
+              autoclose: true,
+            })
+        }
+    },
+    attachCopyToClipboardHandler: function () {
+        $(document).on('click', '.shkolo-copy-btn', function(){
+            let textField = $(this).parent().find('span.shkolo-copy-field');
+            let tmpInput = $("<input>");
+            $("body").append(tmpInput);
+            tmpInput.val(textField.html()).select();
+            document.execCommand("copy");
+            tmpInput.remove();
+            utils.showToastrMessage("Успешно копирахте текста!");
+        });
+    },
+    handleChildrenUnderFourteenApproval: function () {
+        $('.handlePupilProfileApprovalBtn').click(function () {
+            var formDiv = $(this).parents('.handlePupilProfileForm');
+            var profileApprovalStatusID = $(this).data('pupil_profile_approval_status_id');
+            var profileApprovalID = formDiv.data("pupil_profile_approval_id");
+            var pupilApprovalModal = $('#warn-for-not-approved-pupils-modal');
+            var buttonParentElement = $(this).closest('td');
+            var modalExists = pupilApprovalModal.length > 0;
+            $.ajax({
+                method: "POST",
+                url: '/profile/pupil-profiles/' + formDiv.data("pupil_profile_approval_id"),
+                data: {
+                    _csrf: formDiv.data("csrf"),
+                    pupil_profile_approval_status_id: profileApprovalStatusID
+                },
+                beforeSend: function() {
+                    $('.handlePupilProfileApprovalBtn').addClass('disabled')
+                    $('.page-loader').css('z-index', 10051);
+                    utils.loaderShow()
+                }
+            })
+            .success (function (data) {
+                if (!data) {
+                    return;
+                }
+                var profileApprovalStatusLabel = $('.profileApprovalStatusLabel[data-pupil_profile_approval_id="'
+                    + profileApprovalID + '"');
+                profileApprovalStatusLabel.removeClass('label-warning')
+                formDiv.remove();
+                if (data === '2') {
+                    profileApprovalStatusLabel.addClass('label-success')
+                    profileApprovalStatusLabel.html(i18next.t('Odobrena'));
+                } else if (data === '3') {
+                    profileApprovalStatusLabel.addClass('label-danger')
+                    profileApprovalStatusLabel.html(i18next.t('Otkazana'));
+                }
+                profileApprovalStatusLabel.removeClass('hide');
+                $('.page-loader').css('z-index', 1);
+                utils.loaderHide();
+                utils.enablePPAButtons();
+                var pupilApprovalModal = $('#warn-for-not-approved-pupils-modal');
+                if (pupilApprovalModal.length && !$('.profileApprovalStatusLabel .label .label-warning ').length) {
+                    setTimeout(function() {
+                        $('.modalCloseButton').removeClass('hide');
+                    }, 1000)
+                }
+                var identityStatusLabel = $('.identityStatusLabel[data-pupil_profile_approval_id="' + profileApprovalID + '"');
+                if (identityStatusLabel.length) {
+                    var statusLabelText = "";
+
+                     if (data === '2') {
+                         identityStatusLabel.removeClass('label-danger')
+                         identityStatusLabel.addClass('label-default')
+                         statusLabelText = i18next.t('Aktiven_(nepotvarden_imeyl)');
+                     } else if (data === '3') {
+                         utils.getActivateUserButton(profileApprovalID, buttonParentElement);
+                         identityStatusLabel.removeClass('label-default');
+                         identityStatusLabel.addClass('label-danger');
+                         statusLabelText = i18next.t('Nov_(neaktiven)');
+                     }
+
+                    identityStatusLabel.html(statusLabelText);
+                }
+            })
+
+        })
+    },
+    getActivateUserButton: function (pupilProfileApprovalId, buttonParentElement) {
+        $.ajax({
+            method: "GET",
+            url: '/ajax/getActivateUserButton',
+            data: {
+                pupil_profile_approval_id: pupilProfileApprovalId
+            }
+        }).success (function (data) {
+                buttonParentElement.append(data);
+            });
+    },
+    enablePPAButtons: function () {
+        $('.pupilProfileApprovalRow').each(function () {
+            $(this).find('.btn').each(function() {
+                $(this).removeClass('disabled');
+            });
+        });
+    },
+    activityDeleteFormSubmitAction: function () {
+        var form = $('#activityDeleteForm');
+        if (form.length) {
+            form.on('submit', function (e) {
+                if (!confirm(i18next.t('Sigurni_li_ste_che_zhelaete_da_iztriete_izvanklasnata_deynost?'))) {
+                    e.preventDefault();
+                    utils.loaderHide();
+                }
+            });
+        }
+    },
+    initBusDocDatePicker: function () {
+        var datePickers = $(".datepicker.busDocDate");
+        if(datePickers.length){
+            var options = utils.getDefaultDatetimepickerSettings();
+            options['todayHighlight'] = false;
+
+            datePickers.datepicker({
+                startDate: new Date('1920-01-01'),
+                endDate: new Date(),
+                disableTouchKeyboard: true,
+                ignoreReadonly: true,
+                autoclose: true
+            });
+        }
+    },
+    /**
+     * Hide/show the element with the "hidden" css class. Also disable/enable the element with the "disabled" attribute.
+     *
+     * @param element
+     * @param isVisible : bool
+     */
+    toggleElementVisibility: function (element, isVisible) {
+        if (isVisible) {
+            element.removeClass('hidden');
+        } else {
+            element.addClass('hidden');
+        }
+
+        element.attr('disabled', !isVisible);
+    },
+    handleFilePreview: function() {
+        $('.js-view-file-btn').on('click',function () {
+            $.ajax({
+                method: "GET",
+                data: {
+                    'fileID': $(this).data('file_id'),
+                    'fileExtension': $(this).data('file_extension'),
+                    'fileSysName': $(this).data('file_sys_name'),
+                    'fileName': $(this).data('file_name'),
+                    'fileType': $(this).data('file_type'),
+                    'hasCacheBuster': $(this).data('has_cache_buster') || false,
+                },
+                url: "/ajax/core/getFilePreview"
+            }).done(function(data) {
+                if ($('#showTaskAssignees').is(':visible')) {
+                    var fileViewerContainer = $('#fileViewerAssigned');
+                } else {
+                    var fileViewerContainer = $('#fileViewer');
+                }
+                if (data) {
+                    fileViewerContainer.html(data).modal('show');
+                }
+            });
+        });
+    },
+    handleTextareaWithCounter: function () {
+        textareaHolder = $(".textarea-with-counter-holder");
+
+        if (textareaHolder.length > 0) {
+            textareaHolder.each(function () {
+                $this = $(this);
+                var counterHolder = $this.find('.counter-holder');
+                var textarea = $this.find('textarea');
+                var maxNumSymbols = textarea.attr('maxlenght');
+
+                // Update counter on textarea init
+                utils.updateTextareaCounter(utils.getTextLength(textarea.val().trim()), counterHolder);
+
+                // Check maxNumSymbols is not reached
+                textarea.keydown(function (e) {
+                    var currentTextLength = utils.getTextLength(textarea.val().trim());
+
+                    // CASE 1: Maximum limit of symbols IS NOT exceeded -> do nothing.
+                    if (currentTextLength < maxNumSymbols) {
+                        return;
+                    }
+
+                    var valid =
+                        (e.keyCode > 47 && e.keyCode < 58) || // number keys
+                        e.keyCode === 32 || e.keyCode === 13 || // space bar & return key(s) (if you want to allow carriage returns)
+                        (e.keyCode > 64 && e.keyCode < 91) || // letter keys
+                        (e.keyCode > 95 && e.keyCode < 112) || // numpad keys
+                        (e.keyCode > 185 && e.keyCode < 193) || // ;=,-./` (in order)
+                        (e.keyCode > 218 && e.keyCode < 223);   // [\]' (in order)
+
+                    if (valid && !e.ctrlKey) {
+                        e.preventDefault();
+                        utils.showToastrMessage(i18next.t('Maksimalniyat_broy_simvoli_e_nadvishen'), 'error');
+                    }
+                })
+
+                // Update counter on each keyup
+                textarea.keyup(function () {
+                    utils.updateTextareaCounter(utils.getTextLength(textarea.val().trim()), counterHolder);
+                });
+
+                // On paste check pasted text and shorten it if needed
+                textarea.on('paste', function (e) {
+                    // STEP 1: Calculate expected length of the text after pasting the text from clipboard.
+                    var currentTextLength = utils.getTextLength(textarea.val().trim());
+                    var clipboardText = (e.originalEvent.clipboardData || window.clipboardData).getData('text/plain');
+                    var clipboardTextLength = utils.getTextLength(clipboardText.trim());
+                    var selectionLength = utils.getSelectionLength();
+                    var expectedLength = (currentTextLength - selectionLength) + clipboardTextLength;
+
+                    // STEP 2: Update remaining symbol counter.
+                    utils.updateTextareaCounter(expectedLength, counterHolder);
+
+                    // STEP 3: Check if expected length exceeds.
+                    // CASE 1: Maximum limit of symbols IS exceeded -> prevent default pasting.
+                    if (expectedLength > maxNumSymbols) {
+                        e.preventDefault();
+
+                        // STEP 4: Remove exceeding symbols from clipboard text,
+                        var allowedClipboardLength = (maxNumSymbols - currentTextLength) + selectionLength;
+                        var shortenedClipboardText = clipboardText.trim().substring(0, allowedClipboardLength);
+
+                        // STEP 5: Insert it to the textarea.
+                        document.execCommand('insertHTML', false, shortenedClipboardText);
+                        // STEP 6: Show a warning that the pasted text was shortened.
+                        utils.showToastrMessage(i18next.t('Postaveniyat_tekst_e_sakraten_poradi_nadvishavane_na_maksimalniya_broy_simvoli'), 'warning', null, 4000);
+                    }
+                })
+            });
+        }
+    },
+    updateTextareaCounter: function (len, counterHolder) {
+        counterHolder.find('.count-remaining').html(len);
+    },
+
+    getPreviousMonthStartDay: function() {
+        let date = new Date();
+        let firstDay = new Date(date.getFullYear(), date.getMonth() - 1, 1);
+        return utils.formatDate(firstDay);
+    },
+    getPreviousMonthEndDay: function() {
+        let date = new Date();
+        let lastDay = new Date(date.getFullYear(), date.getMonth(), 0);
+        return utils.formatDate(lastDay);
+    },
+    getMonthStartDay: function() {
+        let date = new Date();
+        let firstDay = new Date(date.getFullYear(), date.getMonth(), 1);
+        return utils.formatDate(firstDay);
+    },
+    getMonthEndDay: function() {
+        let date = new Date();
+        let lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+        return utils.formatDate(lastDay);
+    },
+    getMonday: function() {
+        let d = new Date();
+        let day = d.getDay(),
+            diff = d.getDate() - day + (day === 0 ? -6 : 1); // adjust when day is sunday
+        return utils.formatDate(new Date(d.setDate(diff)));
+    },
+    getSunday: function() {
+        let d = new Date();
+        let day = d.getDay(),
+            diff = d.getDate() - day + (day === 0 ? 0 : 7); // adjust when day is sunday
+        return utils.formatDate(new Date(d.setDate(diff)));
+    },
+    getToday: function() {
+        return utils.formatDate(new Date());
+    },
+    formatDate: function(d) {
+        let day = d.getDate();
+        let month = d.getMonth() + 1; // Month index starts from zero.
+        if (month < 10) {
+            month = "0" + month;
+        }
+        if (day < 10) {
+            day = "0" + day;
+        }
+        return day + "." + month + "." + d.getFullYear();
+    },
+    shouldUseCyrillicOnly: function(regionID) {
+        return REGIONS_USING_CYRILLIC.includes(Number(regionID));
+    },
+    isPIDDigitValidationRule: function(regionID, pidType) {
+        var isDigitRule = true;
+        
+        regionID = parseInt(regionID);
+
+        if (regionID === BG_REGION_ID){
+            isDigitRule = pidType !== 2;
+        } else if (regionID === ES_REGION_ID) {
+            isDigitRule = false;
+        } else {
+            isDigitRule = true;
+        }
+
+        return isDigitRule;
+    },
+    generateDateOfBirthListener: function (){
+        let pidInput = $('#pidInput')[0];
+        let dateOfBirthInput = $('#dateOfBirthInput');
+        // Check if elements exist on this page
+        if (pidInput !== undefined && dateOfBirthInput !== undefined) {
+            pidInput.addEventListener('input', () => this.generateDateOfBirth(pidInput, dateOfBirthInput))
+        }
+    },
+    generateDateOfBirth: function (pidInput, dateOfBirthInput) {
+        if ($('#pidTypeInput').val() === '0'){
+            let pidValue = pidInput.value.trim();
+            if (pidValue.length >= 6) {
+                let year = pidValue.substring(0, 2);
+                let month = pidValue.substring(2, 4);
+                let day = pidValue.substring(4, 6);
+
+                // Initialize variable
+                let realMonth;
+
+                let fullYear = parseInt(year, 10);
+                //People born year 2000+ have 40 added to their month
+                if (parseInt(month) >= 40) {
+                    realMonth = parseInt(month) - 40;
+                    fullYear += 2000;
+                } else {
+                    //If less the person is born before 2000
+                    realMonth = parseInt(month)
+                    fullYear += 1900;
+                }
+                // Create a valid date object using the extracted values
+                let dateOfBirth = new Date(fullYear, realMonth === 0 ? realMonth : realMonth - 1, parseInt(day));
+                // Set the date in the date picker field
+                dateOfBirthInput.datepicker('setDate', dateOfBirth);
+                if (dateOfBirthInput.val() === ""){
+                    dateOfBirthInput.parent().parent().addClass('has-error');
+                    $('#manuallyEnterDateOfBirth').removeAttr('hidden');
+                }
+            }
+        }
+        return true;
+    },
+    init: function() {
+        this.setDefaultGlobalDatepickerConfiguration();
+        this.setDefaultGlobalDataTableConfiguration();
+        this.diaryTypeCollapseHandler();
+        this.onPageLoadShowToastrSessionMessage();
+        this.extendDateObject();
+        this.saveSignalFromModal();
+        this.initSignalModal();
+        this.editUploadedFiles();
+        this.saveAndCreateNew();
+        this.handleResendMailActivationHref();
+        this.attachGlobalLoaders();
+        this.attachGlobalTextareaResizer();
+        this.handleUserCustomPayments();
+        this.genericCheckboxHandlers();
+        this.initTimePickers();
+        this.handleVerifyUserBtns();
+        this.inviteTabClickHandler();
+        this.invitedUsersPaginatorHandler();
+        this.invitedUsersFilterBtnsHandler();
+        this.closeInstructionListener();
+        this.attachShowPasswordHandler();
+        this.handlePastYearClick();
+        this.attachShowPopupOnInfoClick();
+        this.attachHidePopupOnOutsideClick();
+        this.portletTitleStickFunction();
+        this.handleSummernote();
+        this.handleUploadFiles();
+        this.initDateOfBirthDatePicker();
+        this.initBusDocDatePicker();
+        $_isDirty = false;
+        this.listenForPageChanges();
+        this.confirmLeaveUnsavedChanges(); // Workaround the browser back button issue.
+        this.invokePasswordValidationOnUsernameChange();
+        this.trimSpacesOnChange();
+        this.handleVerifyProfilePicBtns();
+        this.getParameterFromURL();
+        this.initOrderDates();
+        this.attachCopyToClipboardHandler();
+        this.activityDeleteFormSubmitAction();
+        this.handleFilePreview();
+        this.handleTextareaWithCounter();
+        this.generateDateOfBirthListener();
+        var removeAttr = jQuery.fn.removeAttr;
+        jQuery.fn.cleanAttributes = function() {
+            // attributes we dont want to remove
+            var keepAttr = ['href', 'style'];
+            // elements we want to remove
+            var deleteElements = ['img', 'svg', 'picture', 'figure'];
+
+            if (!arguments.length) {
+                var element = this;
+                var doNextIteration = true;
+
+                // if element was remove dont loop over elements for deletion
+                if (doNextIteration) {
+                    $.each(deleteElements, function (index, value) {
+                        if (element.is(value)) {
+                            element.remove();
+                            doNextIteration = false;
+                        }
+                    });
+                }
+
+                // if element is not empty and is not explicitly forbidden remove attributes
+                if (doNextIteration) {
+                    this.each(function() {
+                        // Looping attributes array in reverse direction to avoid skipping items
+                        // due to the changing length when removing them on every iteration.
+                        for (var i = this.attributes.length -1; i >= 0 ; i--) {
+                            if ($.inArray(this.attributes[i].name, keepAttr) !== -1) {
+                                continue;
+                            }
+                            jQuery(this).cleanAttributes(this.attributes[i].name);
+                        }
+                    });
+                }
+
+                return this;
+            }
+
+            return removeAttr.apply(this, arguments);
+        };
+    }
+};
+utils.init();

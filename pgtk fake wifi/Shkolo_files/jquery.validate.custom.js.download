@@ -1,0 +1,295 @@
+var validateCustom = {
+    addNumericOnly: function() {
+        $.validator.addMethod('numericOnly', function(value) {
+            return /^(?=.*\d)[\d ]+$/.test(value);
+        }, i18next.t('Poleto_mozhe_da_sadarzha_samo_tsifri'));
+    },
+    addUniqueOnly: function() {
+        $.validator.addMethod('uniqueOnly', function(value, element) {
+            var otherElements = $('input[name="'+$(element).attr('name')+'"]').not($(element));
+            var hasDuplicate = false;
+            otherElements.each(function(){
+                if($(this).val() === value){
+                    hasDuplicate = true;
+                    return false; // Break each loop.
+                }
+            });
+            return !hasDuplicate;
+        }, i18next.t('Vavedete_unikalna_stoynost'));
+    },
+    addIsValidPhone: function() {
+        $.validator.addMethod('isValidPhone', function(value, element, params) {
+            if (params) {
+                var elementSelector = $(element);
+                if (String(value) === '') {
+                    return true;
+                }
+                return elementSelector.intlTelInput("isValidNumber");
+            } else {
+                return true;
+            }
+        }, i18next.t('Vavedete_aktualen_mobilen_nomer'));
+    },
+    addIsPhoneBanned: function() {
+        $.validator.addMethod('isPhoneBanned', function (value, element) {
+            let input = $('#phone_num_prefix_change');
+            const currentPhone = input.val();
+            const lastCheckedPhone = input.data('lastCheckedPhone');
+
+            if (lastCheckedPhone && lastCheckedPhone !== currentPhone) {
+                // Phone number has changed; reset the banned state
+                profile.isPhoneBanned = false;
+            } else if (profile.isPhoneBanned) {
+                return false; // Phone is banned
+            }
+            // Update the last checked phone number
+            input.data('lastCheckedPhone', currentPhone);
+            return true; // Phone is not banned
+        }, i18next.t('Registraciite_s_tozi_nomer_sa_zabraneni'));
+
+    },
+    addIsValidPhoneIncludeInternal: function() {
+        $.validator.addMethod('isValidPhoneIncludeInternal', function(value, element, params) {
+            if (params) {
+                var elementSelector = $(element);
+                var value = String(value);
+                if (value === '') {
+                    return true;
+                }
+                // CASE 1: SPECIAL HANDLING (internal phone number - it has slash)
+                if(value.indexOf("\\") !== -1 || value.indexOf("\/") !== -1){
+                    value = value.replace(/\s/g, ''); // Firstly, remove whitespaces
+                    // Valid symbols - digits (0-9), slash (/) or backslash (\)
+                    return /^(\d+)([/\\])?(\d+)([/\\])?(\d){0,4}$/.test(value) && value.length > 7 && value.length < 15;
+                }
+                // CASE 2: Regular phone number validator.
+                return elementSelector.intlTelInput("isValidNumber");
+            } else {
+                return true;
+            }
+        }, i18next.t('Vavedete_aktualen_mobilen_ili_statsionaren_nomer'));
+    },
+    addAlphaNumericOnly: function() {
+        $.validator.addMethod('alphaNumericOnly', function(value) {
+            if(value === undefined || value.length <= 0){
+                return true; // Empty field. Do not proceed with checks.
+            }
+            return /^[а-яА-Яa-zA-ZñáéíóúüÑÁÉÍÓÚ0-9\-\s]+$/.test(value);
+        }, i18next.t('Poleto_mozhe_da_sadarzha_samo_bukvi_tsifri_prazno_myasto_i_tire'));
+    },
+    addAlphabeticOnly: function() {
+        $.validator.addMethod('alphabeticOnly', function(value) {
+            if(value === undefined || value.length <= 0){
+                return true; // Empty field. Do not proceed with checks.
+            }
+            return /^[а-яА-Яa-zA-ZñáéíóúüÑÁÉÍÓÚ\-\s]+$/.test(value);
+        }, i18next.t('Poleto_mozhe_da_sadarzha_samo_bukvi_prazno_myasto_i_tire'));
+    },
+    addCyrillicNumericOnly: function() {
+        $.validator.addMethod('cyrillicNumericOnly', function(value) {
+            if(value === undefined || value.length <= 0){
+                return true; // Empty field. Do not proceed with checks.
+            }
+            return /^[а-яА-Я0-9\-\s]+$/.test(value);
+        }, i18next.t('Poleto_mozhe_da_sadarzha_samo_bukvi_na_kirilitsa_tsifri_prazno_myasto_i_tire'));
+    },
+    addCyrillicOnly: function() {
+        $.validator.addMethod('cyrillicOnly', function(value) {
+            if(value === undefined || value.length <= 0){
+                return true; // Empty field. Do not proceed with checks.
+            }
+            return /^[а-яА-Я\-\s]+$/.test(value);
+        }, i18next.t('Poleto_mozhe_da_sadarzha_samo_bukvi_na_kirilitsa_prazno_myasto_i_tire'));
+    },
+    stopFileValidation: function() {
+        $.validator.addMethod('accept', function() {
+            return true;
+        });
+    },
+    handleUsernameValidation: function() {
+        $.validator.addMethod("loginRegex", function(value, element) {
+            if(value === undefined || value.length <= 0){
+                return true; // Empty field. Do not proceed with checks.
+            }
+            return this.optional(element) || /^[a-zA-Z]+[a-zA-Z0-9\_\.\-]+$/i.test(value);
+        }, i18next.t('Potrebitelskoto_ime_mozhe_da_sadarzha_samo_bukvi_na_latinitsa_tsifri_tire_dolna_cherta_i_tochki_Tryabva_da_zapochva_s_bukva'));
+    },
+
+    customRegexValidation: function() {
+        $.validator.addMethod("regex", function(value, element, regexp) {
+            return this.optional(element) || regexp.test(value);
+            }
+        );
+    },
+
+    customEmailValidation: function() {
+        $.validator.addMethod("customEmail", function(value, element, params) {
+            if(value === undefined || value.length <= 0){
+                return true; // Empty field. Do not proceed with checks.
+            }
+            if (params) {
+                return /^([a-zA-Z0-9_.+-])+\@(([a-zA-Z0-9-])+\.)+([a-zA-Z0-9]{2,4})+$/.test(value);
+            } else {
+                return true;
+            }
+        }, i18next.t('Vavedete_validen_imeyl_adres'));
+    },
+    exactLengthValidation: function() {
+        $.validator.addMethod("exactlength", function(value, element, param) {
+            return this.optional(element) || value.length === parseInt(param);
+        }, $.validator.format(i18next.t('Vavedete_tochno_{0}_simvola')));
+    },
+    notEqual: function(){
+        $.validator.addMethod("notEqual", function (value, element, param)
+        {
+            var targetValue = null;
+            // CASE 1: The passed constant is not valid jQuery selector (i.e. it is a constant number or string).
+            if(param.indexOf('#') === 0 || param.indexOf('.') === 0){
+                targetValue = param;
+            }
+            // CASE 2: Compare to the value of another DOM element.
+            else{
+                targetValue = $(param);
+            }
+            return String(value) !== String(targetValue);
+        }, i18next.t('Poletata_ne_tryabva_da_savpadat'));
+    },
+
+    addBelow1000Restriction : function() {
+        $.validator.addMethod('below1000Restriction', function(value) {
+            return value.length <= 4 && value <= 999;
+        }, i18next.t('Vavedete_stoynost_po-malka_ot_$number', {'number': 999}));
+    },
+    addMaxTopicTitleLength : function() {
+        $.validator.addMethod('topicTitleRestriction', function(value) {
+            return value.length <= 1024;
+        }, i18next.t('Poleto_mozhe_da_sadarzha_nay-mnogo_$number_simvola', {'number': 1024}));
+    },
+    addTopicPlanTemplateCourseRestriction : function() {
+        $.validator.addMethod('topicPlanTemplateCourseRestriction', function(value) {
+            return value !== i18next.t('Izberete');
+        }, i18next.t('Vavedete_stoynost'));
+    },
+    addNumOfHourSymbolRestriction : function() {
+        $.validator.addMethod('numOfHourSymbolRestriction', function(value) {
+            return /^(?:\d+[.,]\d+|\d+)/.test(value) && value.length <= 4;   // Digits, comma and point.
+        }, i18next.t('Poleto_mozhe_da_sadarzha_samo_tsifri_zapetaya_i_tochka'));
+    },
+    addFileSizeRestriction: function (){
+        $.validator.addMethod('fileSizeKB', function (value, element, param) {
+            return this.optional(element) || (element.files[0].size/1024 <= param)
+        }, i18next.t('Razmerat_na_fayla_tryabva_da_e_po-malak_ot_{0}_KB'));
+    },
+    addIsPidMandatory: function () {
+        $.validator.addMethod('isPidMandatory', function () {
+            var response = false;
+            var pupilRole = 13;
+            var teacherRole = 11;
+            var roleSelector = $('.role_selector');
+            var isTeacher = roleSelector.length && validateCustom.checkIfTargetRole(roleSelector, teacherRole);
+            var isPupil = roleSelector.length && validateCustom.checkIfTargetRole(roleSelector, pupilRole);
+            var isPidInputEmpty = $('#pidInput').val() === '';
+
+            if(!isPidInputEmpty || (!isTeacher && !isPupil)) {
+               return true;
+            }
+
+            $.ajax({
+                type: "POST",
+                url: '/ajax/isPidMandatory',
+                async: false,
+                data: {'roles': [isTeacher ? teacherRole : false, isPupil ? pupilRole : false].filter(function(el) { return el; })},
+                dataType: 'text',
+                success: function (msg) {
+                    response = msg === 'true';
+                }
+            });
+
+            return !response;
+        }, i18next.t('Poleto_e_zadalzhitelno'));
+    },
+    checkIfTargetRole: function (field, value) {
+        var pupilRole = field.filter(function () {
+            return $(this).val() == value 
+        });
+
+        return pupilRole.length > 0;
+    },
+    passwordMessage: null,
+    setPasswordMessage: function(message) {
+      this.passwordMessage = message;
+    },
+    getPasswordMessage: function () {
+        return validateCustom.passwordMessage;
+    },
+    addIsPasswordStrongEnough: function (){
+        $.validator.addMethod('isPasswordStrongEnough',function (value) {
+            if(value.length === 0 ) {
+                return true;
+            }
+            var currentMessage = '';
+            var usernameElement = $('#username');
+
+            if(!usernameElement.length) {
+                usernameElement = $('#usernameInput');
+            }
+
+            if(value === usernameElement.val()) {
+                validateCustom.setPasswordMessage('<i class="fas fa-times-circle"></i> '+ i18next.t('Parolata_ne_tryabva_da_savpada_s_<strong>potrebitelskoto_ime</strong>') +'</br>');
+                return false;
+            }
+
+            var patternCyrillic = /^[\w\d!@#$%^&*()_\.-]+$/;
+            if(!patternCyrillic.test(value)) {
+                validateCustom.setPasswordMessage('<i class="fas fa-times-circle"></i> '+ i18next.t('Parolata_mozhe_da_sadarzha_samo_<strong>latinski_bukvi_tsifri</strong>_i_<strong>spetsialni_simvoli</strong>') +'');
+                return false;
+            }
+            var patternAtLeastOneDigit = /^.*\d+.*/;
+            if(!patternAtLeastOneDigit.test(value)) {
+                currentMessage = currentMessage + '<i class="fas fa-times-circle"></i> '+ i18next.t('Parolata_tryabva_da_sadarzha_<strong>tsifra</strong>') +'</br>';
+            }
+            var patternUpperCase = /^.*[A-Z]+.*/;
+            if(!patternUpperCase.test(value)) {
+                currentMessage = currentMessage + '<i class="fas fa-times-circle"></i> '+ i18next.t('Parolata_tryabva_da_sadarzha_<strong>glavna_bukva</strong>') +'</br>';
+            }
+            var patternLowerCase = /^.*[a-z]+.*/;
+            if(!patternLowerCase.test(value)) {
+                currentMessage = currentMessage + '<i class="fas fa-times-circle"></i> '+ i18next.t('Parolata_tryabva_da_sadarzha_<strong>malka_bukva</strong>') +'</br>';
+            }
+            validateCustom.setPasswordMessage(currentMessage);
+            return validateCustom.getPasswordMessage().length === 0;
+        }, validateCustom.getPasswordMessage);
+    },
+    addIsFuturePupilRoleFieldMandatory: function () {
+        $.validator.addMethod('isFuturePupilRoleFieldMandatory',function (value) {
+            return ! ($('.futurePupilRow').length && ! value.trim().length);
+        }, i18next.t('Poleto_e_zadalzhitelno'));
+    },
+    init: function() {
+        this.addNumericOnly();
+        this.addUniqueOnly();
+        this.addIsValidPhone();
+        this.addIsValidPhoneIncludeInternal();
+        this.addIsPhoneBanned();
+        this.stopFileValidation();
+        this.handleUsernameValidation();
+        this.customRegexValidation();
+        this.addCyrillicOnly();
+        this.addCyrillicNumericOnly();
+        this.addAlphabeticOnly();
+        this.addAlphaNumericOnly();
+        this.customEmailValidation();
+        this.exactLengthValidation();
+        this.notEqual();
+        this.addBelow1000Restriction();
+        this.addMaxTopicTitleLength();
+        this.addTopicPlanTemplateCourseRestriction();
+        this.addNumOfHourSymbolRestriction();
+        this.addFileSizeRestriction();
+        this.addIsPasswordStrongEnough();
+        this.addIsPidMandatory();
+        this.addIsFuturePupilRoleFieldMandatory();
+    }
+};
+
+validateCustom.init();

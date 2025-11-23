@@ -1,0 +1,9 @@
+window.cookieconsent_options = {"message":i18next.t('Nie_izpolzvame_biskvitki_nuzhni_za_normalnoto_funktsionirane_na_sayta') + " " +
+        i18next.t('Poveche_informatsiya_otnosno_izpolzvanite_biskvitki_mozhe_da_prochetete_v') + " ","dismiss":i18next.t('Dobre'),"learnMore":i18next.t('politikata_za_biskvitkite'),"link":"https://www.shkolo.bg/cookiepolicy/","theme":"light-floating"};
+var head = document.getElementsByTagName('head')[0];
+var script = document.createElement('script');
+var cdn = document.querySelector("meta[name='cdn-url']").getAttribute("content");
+script.type = 'text/javascript';
+script.src = cdn + '/js/external/cookieconsent.min.js';
+// Fire the loading
+head.appendChild(script);
